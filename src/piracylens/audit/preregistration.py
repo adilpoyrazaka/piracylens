@@ -41,6 +41,11 @@ XGB_TREE_METHODS = frozenset({"hist"})
 XGB_CLASS_WEIGHTINGS = frozenset({"scale_pos_weight_from_sample"})
 XGB_INPUT_MATRICES = frozenset({"shared_linear_encoding"})
 XGB_TIE_BREAKS = frozenset({"fewer_trees_then_shallower_then_no_class_weight"})
+AUDIT_IMPORTANCES = frozenset({"total_gain"})
+AUDIT_AVAILABILITY_RULES = frozenset({"fail_if_outcome_or_after_filing"})
+AUDIT_FLAG_REFERENCES = frozenset({"logistic_regression_validation_pr_auc"})
+AUDIT_ABLATIONS = frozenset({"winner_settings_without_flagged_input"})
+AUDIT_ON_FAILURE = frozenset({"reopen_inputs_and_rerun_all_models"})
 PRIMARY_METRICS = frozenset({"pr_auc"})
 OTHER_METRICS = frozenset({"recall_at_precision", "brier"})
 INPUTS = frozenset(
@@ -91,6 +96,7 @@ _TOP = frozenset(
         "metrics",
         "business_metric",
         "checks",
+        "leakage_audit",
     }
 )
 _PERIODS = ("train", "validation", "test")
@@ -137,6 +143,22 @@ class XgboostDesign:
     class_weighting: str
     input_matrix: str
     tie_break: str
+
+
+@dataclass(frozen=True)
+class LeakageAuditDesign:
+    """Rules of the leakage audit of a fitted model, fixed before any importance is read."""
+
+    importance: str
+    ngram_top_individual: int
+    inspect_gain_share: float
+    availability_rule: str
+    partition_check_inputs: tuple[str, ...]
+    single_input_depth: int
+    single_input_trees: int
+    single_input_flag_at: str
+    ablation: str
+    on_failure: str
 
 
 @dataclass(frozen=True)
@@ -206,6 +228,7 @@ class Preregistration:
     large_gap_pr_auc: float
     linear_svm: LinearSvmDesign
     xgboost: XgboostDesign
+    leakage_audit: LeakageAuditDesign
 
     def require_train_requests(self) -> int:
         """Return the training size, or stop if it has not been fixed yet."""
@@ -365,6 +388,7 @@ def parse_preregistration(data: Any) -> Preregistration:
     tune_on = _choice(mod, "tune_on", "models", frozenset({"validation"}))
     linear_svm = _linear_svm(mod["linear_svm_sgd"])
     xgboost = _xgboost(mod["xgboost"])
+    leakage_audit = _leakage_audit(top["leakage_audit"], frozenset(inputs))
 
     met = _mapping(
         top["metrics"],
@@ -471,6 +495,39 @@ def parse_preregistration(data: Any) -> Preregistration:
         large_gap_pr_auc=_share(chk, "large_gap_pr_auc", "checks"),
         linear_svm=linear_svm,
         xgboost=xgboost,
+        leakage_audit=leakage_audit,
+    )
+
+
+def _leakage_audit(obj: Any, inputs: frozenset[str]) -> LeakageAuditDesign:
+    where = "leakage_audit"
+    la = _mapping(
+        obj,
+        {
+            "importance",
+            "ngram_top_individual",
+            "inspect_gain_share",
+            "availability_rule",
+            "partition_check_inputs",
+            "single_input_depth",
+            "single_input_trees",
+            "single_input_flag_at",
+            "ablation",
+            "on_failure",
+        },
+        where,
+    )
+    return LeakageAuditDesign(
+        importance=_choice(la, "importance", where, AUDIT_IMPORTANCES),
+        ngram_top_individual=_int(la, "ngram_top_individual", where, minimum=1),
+        inspect_gain_share=_share(la, "inspect_gain_share", where, allow_one=True),
+        availability_rule=_choice(la, "availability_rule", where, AUDIT_AVAILABILITY_RULES),
+        partition_check_inputs=_names(la, "partition_check_inputs", where, inputs),
+        single_input_depth=_int(la, "single_input_depth", where, minimum=1),
+        single_input_trees=_int(la, "single_input_trees", where, minimum=1),
+        single_input_flag_at=_choice(la, "single_input_flag_at", where, AUDIT_FLAG_REFERENCES),
+        ablation=_choice(la, "ablation", where, AUDIT_ABLATIONS),
+        on_failure=_choice(la, "on_failure", where, AUDIT_ON_FAILURE),
     )
 
 

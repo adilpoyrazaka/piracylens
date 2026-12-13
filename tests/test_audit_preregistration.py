@@ -77,6 +77,15 @@ def test_repo_design_file_is_valid():
     assert xgb.class_weighting == "scale_pos_weight_from_sample"
     assert xgb.input_matrix == "shared_linear_encoding"
     assert xgb.tie_break == "fewer_trees_then_shallower_then_no_class_weight"
+    la = p.leakage_audit
+    assert (la.importance, la.ngram_top_individual) == ("total_gain", 20)
+    assert la.inspect_gain_share == 0.90
+    assert la.availability_rule == "fail_if_outcome_or_after_filing"
+    assert la.partition_check_inputs == ("urls_in_request", "urls_for_domain")
+    assert (la.single_input_depth, la.single_input_trees) == (6, 100)
+    assert la.single_input_flag_at == "logistic_regression_validation_pr_auc"
+    assert la.ablation == "winner_settings_without_flagged_input"
+    assert la.on_failure == "reopen_inputs_and_rerun_all_models"
 
 
 def test_empty_training_size_stops_training(raw):
@@ -173,6 +182,21 @@ def test_filled_training_size_is_returned(raw):
         (["models", "xgboost", "input_matrix"], "raw_with_nan", "is not one of"),
         (["models", "xgboost", "tie_break"], "deeper_first", "is not one of"),
         (["models", "xgboost", "extra"], 1, "unexpected fields"),
+        (["leakage_audit"], _DROP, "missing fields"),
+        (["leakage_audit", "importance"], "weight", "is not one of"),
+        (["leakage_audit", "ngram_top_individual"], 0, "integer >= 1"),
+        (["leakage_audit", "inspect_gain_share"], 0, r"\(0, 1\]"),
+        (["leakage_audit", "inspect_gain_share"], 1.2, r"\(0, 1\]"),
+        (["leakage_audit", "availability_rule"], "ignore", "is not one of"),
+        (["leakage_audit", "partition_check_inputs"], [], "non-empty list"),
+        (["leakage_audit", "partition_check_inputs"], ["urls_total"], "unknown names"),
+        (["leakage_audit", "partition_check_inputs"], ["tld", "tld"], "duplicates"),
+        (["leakage_audit", "single_input_depth"], 0, "integer >= 1"),
+        (["leakage_audit", "single_input_trees"], True, "integer >= 1"),
+        (["leakage_audit", "single_input_flag_at"], 0.576, "non-empty string"),
+        (["leakage_audit", "ablation"], "none", "is not one of"),
+        (["leakage_audit", "on_failure"], "drop_input", "is not one of"),
+        (["leakage_audit", "extra"], 1, "unexpected fields"),
     ],
 )
 def test_schema_violations_are_rejected(raw, path, value, message):
@@ -183,6 +207,12 @@ def test_schema_violations_are_rejected(raw, path, value, message):
 def test_non_mapping_document_is_rejected():
     with pytest.raises(PreregistrationError, match="top level must be a mapping"):
         parse_preregistration(["not", "a", "mapping"])
+
+
+def test_partition_check_inputs_must_be_model_inputs(raw):
+    inputs = [i for i in raw["features"]["inputs"] if i != "urls_for_domain"]
+    with pytest.raises(PreregistrationError, match=r"unknown names \['urls_for_domain'\]"):
+        parse_preregistration(_edit(raw, ["features", "inputs"], inputs))
 
 
 def test_input_that_is_also_excluded_is_rejected(raw):

@@ -222,6 +222,40 @@ checks:
   # A drop in PR-AUC larger than this (absolute) counts as a large gap (heuristic).
   large_gap_pr_auc: 0.05
 
+leakage_audit:
+  # Checks whether the gradient-boosted trees' validation result rests on an input that is
+  # not known when the request is filed. Fixed before any importance of the saved model was
+  # read.
+  # Importance: total gain of the saved winner, mapped back to inputs. A one-hot or flag
+  # input counts as one input, and so do all character n-grams together; the strongest
+  # individual n-grams are listed as well. Gain only selects what to inspect and is never the
+  # verdict, because it favours inputs with many split points.
+  importance: "total_gain"
+  ngram_top_individual: 20
+  # Inputs are inspected from the largest gain down until they carry this share of the
+  # total gain (heuristic).
+  inspect_gain_share: 0.90
+  # Availability: each inspected input is traced in the feature builder. It fails if any
+  # part of it depends on Google's decision about the request or on anything after filing.
+  availability_rule: "fail_if_outcome_or_after_filing"
+  # These inputs are sums of the four outcome counters. They are always inspected, and they
+  # pass only once the counters are shown to add up to the URLs requested; until then they
+  # stay open.
+  partition_check_inputs: ["urls_in_request", "urls_for_domain"]
+  # Single-input separation: each inspected input alone (all its encoded columns), as trees
+  # of this depth and size with the winner's learning rate and class weighting, fitted on the
+  # same training sample and scored by validation PR-AUC. An input at or above the stored
+  # logistic regression's validation PR-AUC needs a written mechanism before it passes
+  # (heuristic bar).
+  single_input_depth: 6
+  single_input_trees: 100
+  single_input_flag_at: "logistic_regression_validation_pr_auc"
+  # Ablation: the winner's settings are refit without a flagged input and the drop is
+  # reported. A failing input reopens the input list with a dated note, and every model is
+  # re-run.
+  ablation: "winner_settings_without_flagged_input"
+  on_failure: "reopen_inputs_and_rerun_all_models"
+
 # Change log
 # 2026-11-05: added split.report_by_history, features.past_rate_history, features.no_history
 # and models.past_rate_fallback, before any label rate or model output was looked at. A
@@ -251,3 +285,7 @@ checks:
 # 2026-11-05: added models.xgboost after the linear SVM's validation result and before any
 # gradient-boosting code or output existed, and clarified features.no_history for trees,
 # which get the same filled matrix with its flag.
+# 2026-11-09: added leakage_audit after the gradient-boosted trees' validation result and
+# before any importance, single-input score or ablation of the saved model was computed.
+# The trees beat the linear models by a wide margin with the simplest candidate, so the
+# result is not used until this audit is done.
