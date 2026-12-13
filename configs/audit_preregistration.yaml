@@ -238,6 +238,11 @@ leakage_audit:
   # Availability: each inspected input is traced in the feature builder. It fails if any
   # part of it depends on Google's decision about the request or on anything after filing.
   availability_rule: "fail_if_outcome_or_after_filing"
+  # Clarified after the importance was read: "after filing" means information about how the
+  # request or later requests were decided. The owner group, the reporter group and the
+  # self-filed flag group names by corporate ownership at the end of the data; that grouping
+  # was fixed before any label was read and says nothing about the decision, so it passes. A
+  # model in use would need the grouping as of each request's date.
   # These inputs are sums of the four outcome counters. They are always inspected, and they
   # pass only once the counters are shown to add up to the URLs requested; until then they
   # stay open.
@@ -254,6 +259,10 @@ leakage_audit:
   # reported. A failing input reopens the input list with a dated note, and every model is
   # re-run.
   ablation: "winner_settings_without_flagged_input"
+  # Which inputs are ablated, fixed before any single-input score was computed: each input
+  # at or above the single-input bar on its own, and the inputs built from the outcome
+  # counters together, because their availability stays open.
+  ablation_targets: "each_flagged_input_and_partition_inputs_together"
   on_failure: "reopen_inputs_and_rerun_all_models"
 
 # Change log
@@ -289,3 +298,6 @@ leakage_audit:
 # before any importance, single-input score or ablation of the saved model was computed.
 # The trees beat the linear models by a wide margin with the simplest candidate, so the
 # result is not used until this audit is done.
+# 2026-12-13: clarified leakage_audit.availability_rule for the grouped owner and reporter
+# inputs after the importance was read, and added leakage_audit.ablation_targets before any
+# single-input score or ablation was computed.

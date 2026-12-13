@@ -85,6 +85,7 @@ def test_repo_design_file_is_valid():
     assert (la.single_input_depth, la.single_input_trees) == (6, 100)
     assert la.single_input_flag_at == "logistic_regression_validation_pr_auc"
     assert la.ablation == "winner_settings_without_flagged_input"
+    assert la.ablation_targets == "each_flagged_input_and_partition_inputs_together"
     assert la.on_failure == "reopen_inputs_and_rerun_all_models"
 
 
@@ -195,6 +196,8 @@ def test_filled_training_size_is_returned(raw):
         (["leakage_audit", "single_input_trees"], True, "integer >= 1"),
         (["leakage_audit", "single_input_flag_at"], 0.576, "non-empty string"),
         (["leakage_audit", "ablation"], "none", "is not one of"),
+        (["leakage_audit", "ablation_targets"], "all_inputs", "is not one of"),
+        (["leakage_audit", "ablation_targets"], _DROP, "missing fields"),
         (["leakage_audit", "on_failure"], "drop_input", "is not one of"),
         (["leakage_audit", "extra"], 1, "unexpected fields"),
     ],

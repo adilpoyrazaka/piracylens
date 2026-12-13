@@ -45,6 +45,7 @@ AUDIT_IMPORTANCES = frozenset({"total_gain"})
 AUDIT_AVAILABILITY_RULES = frozenset({"fail_if_outcome_or_after_filing"})
 AUDIT_FLAG_REFERENCES = frozenset({"logistic_regression_validation_pr_auc"})
 AUDIT_ABLATIONS = frozenset({"winner_settings_without_flagged_input"})
+AUDIT_ABLATION_TARGETS = frozenset({"each_flagged_input_and_partition_inputs_together"})
 AUDIT_ON_FAILURE = frozenset({"reopen_inputs_and_rerun_all_models"})
 PRIMARY_METRICS = frozenset({"pr_auc"})
 OTHER_METRICS = frozenset({"recall_at_precision", "brier"})
@@ -158,6 +159,7 @@ class LeakageAuditDesign:
     single_input_trees: int
     single_input_flag_at: str
     ablation: str
+    ablation_targets: str
     on_failure: str
 
 
@@ -513,6 +515,7 @@ def _leakage_audit(obj: Any, inputs: frozenset[str]) -> LeakageAuditDesign:
             "single_input_trees",
             "single_input_flag_at",
             "ablation",
+            "ablation_targets",
             "on_failure",
         },
         where,
@@ -527,6 +530,7 @@ def _leakage_audit(obj: Any, inputs: frozenset[str]) -> LeakageAuditDesign:
         single_input_trees=_int(la, "single_input_trees", where, minimum=1),
         single_input_flag_at=_choice(la, "single_input_flag_at", where, AUDIT_FLAG_REFERENCES),
         ablation=_choice(la, "ablation", where, AUDIT_ABLATIONS),
+        ablation_targets=_choice(la, "ablation_targets", where, AUDIT_ABLATION_TARGETS),
         on_failure=_choice(la, "on_failure", where, AUDIT_ON_FAILURE),
     )
 
