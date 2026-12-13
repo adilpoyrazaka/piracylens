@@ -265,6 +265,28 @@ leakage_audit:
   ablation_targets: "each_flagged_input_and_partition_inputs_together"
   on_failure: "reopen_inputs_and_rerun_all_models"
 
+explanation:
+  # SHAP values of the chosen gradient-boosted trees, fixed before any SHAP value was
+  # computed. They describe what the model learned, not why Google decided; they change no
+  # model, threshold or input and are not used for any selection.
+  # Exact tree SHAP from the library, over the trees the chosen model is scored with, in
+  # margin (log-odds) units; each row's values add up to its score.
+  method: "tree_shap_margin"
+  # Validation rows drawn uniformly without replacement with the design seed (heuristic
+  # size); the test set is not read.
+  validation_rows: 100000
+  # SHAP gives one value per encoded column for every row, so rows are processed in batches
+  # of this size and summed per input at once.
+  batch_rows: 500
+  # Reported: mean absolute and mean signed SHAP per input, overall and by domain history;
+  # the strongest columns of the owner group, reporter group and reporter brand inputs, and
+  # the strongest n-grams.
+  top_columns: 10
+  top_ngrams: 20
+  # Interaction values would need one value per pair of encoded columns for every row and
+  # are not computed.
+  interactions: false
+
 # Change log
 # 2026-11-05: added split.report_by_history, features.past_rate_history, features.no_history
 # and models.past_rate_fallback, before any label rate or model output was looked at. A
@@ -301,3 +323,5 @@ leakage_audit:
 # 2026-12-13: clarified leakage_audit.availability_rule for the grouped owner and reporter
 # inputs after the importance was read, and added leakage_audit.ablation_targets before any
 # single-input score or ablation was computed.
+# 2026-12-13: added explanation after the leakage audit passed and before any SHAP value was
+# computed.

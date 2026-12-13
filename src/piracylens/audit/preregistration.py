@@ -47,6 +47,7 @@ AUDIT_FLAG_REFERENCES = frozenset({"logistic_regression_validation_pr_auc"})
 AUDIT_ABLATIONS = frozenset({"winner_settings_without_flagged_input"})
 AUDIT_ABLATION_TARGETS = frozenset({"each_flagged_input_and_partition_inputs_together"})
 AUDIT_ON_FAILURE = frozenset({"reopen_inputs_and_rerun_all_models"})
+EXPLANATION_METHODS = frozenset({"tree_shap_margin"})
 PRIMARY_METRICS = frozenset({"pr_auc"})
 OTHER_METRICS = frozenset({"recall_at_precision", "brier"})
 INPUTS = frozenset(
@@ -98,6 +99,7 @@ _TOP = frozenset(
         "business_metric",
         "checks",
         "leakage_audit",
+        "explanation",
     }
 )
 _PERIODS = ("train", "validation", "test")
@@ -161,6 +163,18 @@ class LeakageAuditDesign:
     ablation: str
     ablation_targets: str
     on_failure: str
+
+
+@dataclass(frozen=True)
+class ExplanationDesign:
+    """How the chosen trees are explained with SHAP, fixed before any value is computed."""
+
+    method: str
+    validation_rows: int
+    batch_rows: int
+    top_columns: int
+    top_ngrams: int
+    interactions: bool
 
 
 @dataclass(frozen=True)
@@ -231,6 +245,7 @@ class Preregistration:
     linear_svm: LinearSvmDesign
     xgboost: XgboostDesign
     leakage_audit: LeakageAuditDesign
+    explanation: ExplanationDesign
 
     def require_train_requests(self) -> int:
         """Return the training size, or stop if it has not been fixed yet."""
@@ -391,6 +406,7 @@ def parse_preregistration(data: Any) -> Preregistration:
     linear_svm = _linear_svm(mod["linear_svm_sgd"])
     xgboost = _xgboost(mod["xgboost"])
     leakage_audit = _leakage_audit(top["leakage_audit"], frozenset(inputs))
+    explanation = _explanation(top["explanation"])
 
     met = _mapping(
         top["metrics"],
@@ -498,6 +514,29 @@ def parse_preregistration(data: Any) -> Preregistration:
         linear_svm=linear_svm,
         xgboost=xgboost,
         leakage_audit=leakage_audit,
+        explanation=explanation,
+    )
+
+
+def _explanation(obj: Any) -> ExplanationDesign:
+    where = "explanation"
+    ex = _mapping(
+        obj,
+        {"method", "validation_rows", "batch_rows", "top_columns", "top_ngrams", "interactions"},
+        where,
+    )
+    if _bool(ex, "interactions", where):
+        raise PreregistrationError(
+            f"{where}.interactions must be false: one value per pair of encoded columns is "
+            "not computed"
+        )
+    return ExplanationDesign(
+        method=_choice(ex, "method", where, EXPLANATION_METHODS),
+        validation_rows=_int(ex, "validation_rows", where, minimum=1),
+        batch_rows=_int(ex, "batch_rows", where, minimum=1),
+        top_columns=_int(ex, "top_columns", where, minimum=1),
+        top_ngrams=_int(ex, "top_ngrams", where, minimum=1),
+        interactions=False,
     )
 
 

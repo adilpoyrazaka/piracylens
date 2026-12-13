@@ -87,6 +87,9 @@ def test_repo_design_file_is_valid():
     assert la.ablation == "winner_settings_without_flagged_input"
     assert la.ablation_targets == "each_flagged_input_and_partition_inputs_together"
     assert la.on_failure == "reopen_inputs_and_rerun_all_models"
+    ex = p.explanation
+    assert (ex.method, ex.validation_rows, ex.batch_rows) == ("tree_shap_margin", 100000, 500)
+    assert (ex.top_columns, ex.top_ngrams, ex.interactions) == (10, 20, False)
 
 
 def test_empty_training_size_stops_training(raw):
@@ -200,6 +203,15 @@ def test_filled_training_size_is_returned(raw):
         (["leakage_audit", "ablation_targets"], _DROP, "missing fields"),
         (["leakage_audit", "on_failure"], "drop_input", "is not one of"),
         (["leakage_audit", "extra"], 1, "unexpected fields"),
+        (["explanation"], _DROP, "missing fields"),
+        (["explanation", "method"], "kernel_shap", "is not one of"),
+        (["explanation", "validation_rows"], 0, "integer >= 1"),
+        (["explanation", "batch_rows"], 2.5, "integer >= 1"),
+        (["explanation", "top_columns"], 0, "integer >= 1"),
+        (["explanation", "top_ngrams"], False, "integer >= 1"),
+        (["explanation", "interactions"], True, "must be false"),
+        (["explanation", "interactions"], "no", "true or false"),
+        (["explanation", "extra"], 1, "unexpected fields"),
     ],
 )
 def test_schema_violations_are_rejected(raw, path, value, message):
