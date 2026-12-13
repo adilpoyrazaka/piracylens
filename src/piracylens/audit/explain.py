@@ -27,12 +27,17 @@ from piracylens.audit.leakage import NGRAM_INPUT, column_inputs
 from piracylens.audit.models import (
     DEFAULT_FEATURES,
     DEFAULT_OUT_DIR,
+    AuditEncoder,
     _connect,
     _peak_gb,
     score,
     stage_validation,
 )
 from piracylens.audit.preregistration import Preregistration, load_preregistration
+
+# The saved models were written while the model module ran as a script, so their files name the
+# encoder class as an attribute of the running script; this module must therefore expose it.
+__all__ = ["AuditEncoder", "explain_rows", "input_matrix", "run", "shap_values"]
 
 IDENTITY_INPUTS = ("owner_group", "reporter_group", "reporter_brand")
 # Largest allowed gap between a row's score and its SHAP values plus base value (log-odds).

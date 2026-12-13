@@ -64,6 +64,10 @@ from piracylens.audit.preregistration import (
     load_preregistration,
 )
 
+# The saved models were written while the model module ran as a script, so their files name the
+# encoder class as an attribute of the running script; this module must therefore expose it.
+__all__ = ["AuditEncoder", "column_inputs", "importance", "separation"]
+
 NGRAM_INPUT = "domain_ngrams"
 _FEATURE = re.compile(r"f(\d+)")
 

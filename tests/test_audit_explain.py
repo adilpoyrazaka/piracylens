@@ -132,3 +132,33 @@ def test_dry_run_reads_no_label_and_writes_nothing(tmp_path, design, capsys):
     assert run(design, blind, out, dry_run=True) is None
     assert "nothing written" in capsys.readouterr().out
     assert not (out / "xgboost_shap.json").exists()
+
+
+SAVED_AS_SCRIPT = """
+import sys, joblib, __main__
+import piracylens.audit.models as m
+# Write the encoder the way the model command does: as a class of the running script.
+m.AuditEncoder.__module__ = "__main__"
+__main__.AuditEncoder = m.AuditEncoder
+joblib.dump({"encoder": m.AuditEncoder(3, 5, 1, True, 1, 0.2), "model": None, "n_trees": None},
+            sys.argv[1])
+"""
+
+
+@pytest.mark.parametrize(
+    "command", [["piracylens.audit.explain"], ["piracylens.audit.leakage", "importance"]]
+)
+def test_commands_load_models_saved_by_the_model_script(tmp_path, command):
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", SAVED_AS_SCRIPT, str(tmp_path / "xgboost.joblib")],
+                   check=True)  # fmt: skip
+    r = subprocess.run(
+        [sys.executable, "-m", *command, "--out-dir", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "Can't get attribute" not in r.stderr
+    assert "records no chosen number of trees" in r.stderr
