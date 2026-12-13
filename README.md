@@ -181,6 +181,15 @@ Reads `data/interim/audit_models/xgboost.joblib` and `xgboost.json` and writes `
 
 `separation` scores each listed input on its own and refits the model without the inputs that need a closer look. It reuses the stored training sample and the saved encoding. Each listed input alone (all its encoded columns) is fitted as trees with the chosen model's learning rate and class weighting, at the depth and number of trees set in the design file, and scored on validation by PR-AUC, overall and by domain history. An input at or above the stored logistic regression's validation PR-AUC is flagged. The chosen model's settings are then refit without each flagged input, and without the two counter-built request-size inputs together, and the change in validation PR-AUC is reported. It stops before any output unless the saved model reproduces its stored validation PR-AUC and the training sample gives the saved model's class weight. Writes `xgboost_leakage.json`; the test set is not read. `--dry-run` reads no label column: it encodes the training sample and times the encoding and scoring of one validation chunk.
 
+### 11. Explain the chosen trees with SHAP
+
+```bash
+python -m piracylens.audit.explain --dry-run
+python -m piracylens.audit.explain
+```
+
+Explains a uniform random sample of validation rows (size and seed from the `explanation` section of the design file, fixed before any value was computed) with exact tree SHAP over the trees the chosen model is scored with, in log-odds units. Every encoded column gets a value, so rows are processed in batches and the values are summed per input at once; each batch is checked to add up to the model's score. Writes `data/interim/audit_models/xgboost_shap.json`: mean absolute and mean signed SHAP per input, overall and by domain history, the strongest columns of the owner group, reporter group and reporter brand inputs, and the strongest n-grams. The values describe what the model learned, not why a request was decided as it was. The test set is not read, and no label is read. `--dry-run` times two batches and writes nothing.
+
 ## Development
 
 ```bash
