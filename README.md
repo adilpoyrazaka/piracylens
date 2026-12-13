@@ -205,4 +205,4 @@ data/               local data, git-ignored (raw/, interim/, processed/)
 
 ## License
 
-Not yet chosen.
+The code and documentation in this repository are released under the [MIT License](LICENSE). The license does not cover the data: the Google Transparency Report export and the video datasets are not part of the repository and stay under their own terms (see `docs/data_card.md` for the takedown data).
