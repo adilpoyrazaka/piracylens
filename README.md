@@ -169,6 +169,14 @@ Draws the training sample (the number of whole training requests set in the desi
 
 `--model xgboost` fits gradient-boosted trees (XGBoost, histogram method) on the same sample and the same encoded matrix, with the depths, learning rate, number of trees and tree checkpoints from the design file, with and without `scale_pos_weight` (negatives per positive in the sample). Each fit is scored on validation with its first 100, 200, 300 and 500 trees without refitting, and the depth, weighting and number of trees are chosen together by validation PR-AUC. It runs the same reference checks against the stored logistic regression and writes `xgboost.json` and `xgboost.joblib` (which records the chosen number of trees). Its dry run adds a 20-tree timing fit at the deepest depth on placeholder labels and prints an upper bound for the grid's run time. XGBoost keeps at most 64 node histograms in memory instead of its default cache: with about 260,000 columns the default reached 16.7 GB at depth 10 against 8.2 GB for the cap, at the same speed and with identical predictions. Each finished fit is saved under `audit_models/xgboost_fits/`, keyed by the training sample, the training matrix size, the design's gradient-boosting settings, the fit's own settings and the library version; a rerun loads matching fits instead of refitting them, so an interrupted run keeps its finished fits.
 
+### 10. Audit the trees for leakage
+
+```bash
+python -m piracylens.audit.leakage importance
+```
+
+Reads `data/interim/audit_models/xgboost.joblib` and `xgboost.json` and writes `xgboost_importance.json` in the same folder. The rules come from the `leakage_audit` section of the design file, which was committed before any importance was read. For every input it sums the total gain of the splits on its encoded columns, over the trees the chosen model uses: the saved fit grows more trees than it is scored with, and only the first ones, as recorded with the model, are read. A one-hot or flag input counts as one input, and so do all character n-grams together; the strongest individual n-grams and the strongest columns of each listed input are reported as well. Inputs are listed from the largest gain down until they carry the design's share of the total gain, together with the request-size inputs built from the outcome counters. Gain only selects what to inspect, because it favours inputs with many split points. The step reads no label or data table and takes seconds.
+
 ## Development
 
 ```bash
