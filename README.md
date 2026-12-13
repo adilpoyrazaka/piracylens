@@ -173,9 +173,13 @@ Draws the training sample (the number of whole training requests set in the desi
 
 ```bash
 python -m piracylens.audit.leakage importance
+python -m piracylens.audit.leakage separation --dry-run
+python -m piracylens.audit.leakage separation
 ```
 
 Reads `data/interim/audit_models/xgboost.joblib` and `xgboost.json` and writes `xgboost_importance.json` in the same folder. The rules come from the `leakage_audit` section of the design file, which was committed before any importance was read. For every input it sums the total gain of the splits on its encoded columns, over the trees the chosen model uses: the saved fit grows more trees than it is scored with, and only the first ones, as recorded with the model, are read. A one-hot or flag input counts as one input, and so do all character n-grams together; the strongest individual n-grams and the strongest columns of each listed input are reported as well. Inputs are listed from the largest gain down until they carry the design's share of the total gain, together with the request-size inputs built from the outcome counters. Gain only selects what to inspect, because it favours inputs with many split points. The step reads no label or data table and takes seconds.
+
+`separation` scores each listed input on its own and refits the model without the inputs that need a closer look. It reuses the stored training sample and the saved encoding. Each listed input alone (all its encoded columns) is fitted as trees with the chosen model's learning rate and class weighting, at the depth and number of trees set in the design file, and scored on validation by PR-AUC, overall and by domain history. An input at or above the stored logistic regression's validation PR-AUC is flagged. The chosen model's settings are then refit without each flagged input, and without the two counter-built request-size inputs together, and the change in validation PR-AUC is reported. It stops before any output unless the saved model reproduces its stored validation PR-AUC and the training sample gives the saved model's class weight. Writes `xgboost_leakage.json`; the test set is not read. `--dry-run` reads no label column: it encodes the training sample and times the encoding and scoring of one validation chunk.
 
 ## Development
 

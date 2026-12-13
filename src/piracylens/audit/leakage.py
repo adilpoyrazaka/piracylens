@@ -9,6 +9,16 @@ listed as well. Inputs are listed from the largest gain down until they carry th
 share of the total gain, and the inputs built from the outcome counters are always listed.
 Gain only selects what to inspect; it favours inputs with many split points and is never the
 verdict.
+
+The second part scores each inspected input on its own and refits the model without inputs
+that need a closer look. Each inspected input alone (all its encoded columns) is fitted as trees
+with the chosen model's settings at the design's depth and size, on the same training sample and
+encoding, and scored on validation by PR-AUC. An input at or above the stored logistic
+regression's validation PR-AUC is flagged. The chosen model's settings are then refit without
+each flagged input, and without the inputs built from the outcome counters together, and the
+change in validation PR-AUC is reported. Before any of this, the saved model must reproduce its
+own stored validation PR-AUC and the training sample its stored class weight, so every number
+here comes from the same rows and encoding as the model under audit. The test set is not read.
 """
 
 from __future__ import annotations
@@ -16,20 +26,43 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
 import joblib
+import numpy as np
+import xgboost
+from scipy import sparse
 
 from piracylens.audit.models import (
+    CHUNK_ROWS,
+    DEFAULT_FEATURES,
     DEFAULT_OUT_DIR,
+    DEFAULT_SAMPLE,
     FLAG_COLUMNS,
     NUMERIC_COLUMNS,
     ONE_HOT_COLUMNS,
     TOP_K_COLUMNS,
+    XGB_N_JOBS,
     AuditEncoder,
+    _connect,
+    _peak_gb,
+    _sample_pos_weight,
+    draw_sample,
+    rank_rows,
+    read_sample_rows,
+    row_metrics,
+    score,
+    stage_validation,
+    use_sample,
+    validation_chunks,
 )
-from piracylens.audit.preregistration import LeakageAuditDesign, load_preregistration
+from piracylens.audit.preregistration import (
+    LeakageAuditDesign,
+    Preregistration,
+    load_preregistration,
+)
 
 NGRAM_INPUT = "domain_ngrams"
 _FEATURE = re.compile(r"f(\d+)")
@@ -175,12 +208,264 @@ def importance(out_dir: Path) -> dict[str, Any]:
     return result
 
 
+# Single-input separation and ablation ---------------------------------------------------
+
+
+def input_columns(columns: list[tuple[str, str]], names: list[str] | tuple[str, ...]) -> np.ndarray:
+    """Indices of the encoded columns that belong to any of the named inputs."""
+    known = {c[0] for c in columns}
+    if missing := sorted(set(names) - known):
+        raise RuntimeError(f"inputs without encoded columns: {missing}")
+    wanted = set(names)
+    return np.array([j for j, c in enumerate(columns) if c[0] in wanted], dtype=np.int64)
+
+
+def flagged_inputs(single: dict[str, float], bar: float) -> list[str]:
+    """Inputs whose single-input PR-AUC is at or above the bar, in the given order."""
+    return [name for name, value in single.items() if value >= bar]
+
+
+def ablation_sets(flagged: list[str], partition: tuple[str, ...]) -> dict[str, list[str]]:
+    """Each flagged input on its own, and the counter-built inputs together."""
+    sets = {name: [name] for name in flagged}
+    sets["+".join(partition)] = list(partition)
+    return sets
+
+
+def tree_settings(model: Any, n_trees: int, depth: int | None = None) -> dict[str, Any]:
+    """The saved model's settings with the given number of trees (and depth)."""
+    params = {k: v for k, v in model.get_params().items() if v is not None}
+    params["n_estimators"] = n_trees
+    params["n_jobs"] = XGB_N_JOBS
+    if depth is not None:
+        params["max_depth"] = depth
+    return params
+
+
+def stored_pr_auc(report_path: Path, subset: str = "all") -> float:
+    """A model's stored validation PR-AUC for one subset."""
+    results = json.loads(report_path.read_text(encoding="utf-8"))["results"]
+    for e in results:
+        if e["subset"] == subset:
+            return float(e["pr_auc"]["model"]["value"])
+    raise SystemExit(f"{report_path} has no {subset!r} subset")
+
+
+def _metrics(s: np.ndarray, y: np.ndarray, domain: np.ndarray, history: np.ndarray, target: float):
+    out = {}
+    for name, mask in (
+        ("all", slice(None)),
+        ("with_history", history),
+        ("without_history", ~history),
+    ):
+        r = rank_rows(s[mask], y[mask], s[mask], domain[mask])
+        ap, recall, _, _ = row_metrics(r, np.ones(len(r.y)), target)
+        out[name] = {"pr_auc": ap, "recall_at_precision": recall}
+    return out
+
+
+def _score_validation(
+    con: Any,
+    n_val: int,
+    encoder: AuditEncoder,
+    models: dict[str, tuple[Any, np.ndarray | None, int]],
+    chunk_rows: int,
+) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
+    """One pass over validation: encode each chunk once, score every model on its columns."""
+    scores = {name: np.empty(n_val) for name in models}
+    y = np.empty(n_val)
+    domain = np.empty(n_val, dtype=np.int64)
+    history = np.empty(n_val, dtype=bool)
+    pos = 0
+    for chunk in validation_chunks(con, n_val, chunk_rows):
+        x = encoder.transform(chunk)
+        n = x.shape[0]
+        for name, (model, cols, trees) in models.items():
+            part = x if cols is None else x[:, cols]
+            scores[name][pos : pos + n] = score(model, part, trees)
+        y[pos : pos + n] = chunk["label_primary"]
+        domain[pos : pos + n] = chunk["did"]
+        history[pos : pos + n] = chunk["history_flag"]
+        pos += n
+    if pos != n_val:
+        raise SystemExit("validation rows changed while scoring")
+    for name, s in scores.items():
+        if not np.isfinite(s).all():
+            raise SystemExit(f"non-finite validation scores from {name}, stopped before any output")
+    return scores, y, domain, history
+
+
+def _fit(params: dict[str, Any], x: sparse.csr_matrix, y: np.ndarray) -> tuple[Any, float]:
+    t = time.perf_counter()
+    model = xgboost.XGBClassifier(**params).fit(x, y)
+    return model, round(time.perf_counter() - t, 1)
+
+
+def separation(
+    p: Preregistration,
+    features: Path,
+    sample_path: Path,
+    out_dir: Path,
+    *,
+    dry_run: bool = False,
+    memory_limit: str = "14GB",
+    chunk_rows: int = CHUNK_ROWS,
+) -> dict[str, Any] | None:
+    """Single-input separation and ablation of the saved gradient-boosted trees."""
+    audit = p.leakage_audit
+    t0 = time.perf_counter()
+    imp_path = out_dir / "xgboost_importance.json"
+    if not imp_path.is_file():
+        raise SystemExit(f"{imp_path} not found: run the importance step first")
+    inspected = json.loads(imp_path.read_text(encoding="utf-8"))["inspected"]
+    saved = joblib.load(out_dir / "xgboost.joblib")
+    encoder, winner, n_trees = saved["encoder"], saved["model"], saved["n_trees"]
+    columns = column_inputs(encoder)
+    bar = stored_pr_auc(out_dir / "logreg.json")
+    stored_winner = stored_pr_auc(out_dir / "xgboost.json")
+    single_cols = {name: input_columns(columns, [name]) for name in inspected}
+    print(f"inspected inputs {len(inspected)}; bar (stored logistic regression) {bar:.4f}")
+    for name, cols in single_cols.items():
+        print(f"  {name:<22}{len(cols):>9,} columns")
+
+    if not sample_path.is_file():
+        raise SystemExit(f"{sample_path} must already hold the models' training sample")
+    con = _connect(memory_limit)
+    ids = draw_sample(con, features, p.require_train_requests(), p.seed)
+    use_sample(con, ids, sample_path)  # stops if the file holds another sample
+    train = read_sample_rows(con, features, sample_path, labels=not dry_run)
+    x_train = encoder.transform(train)
+    con.close()
+    if x_train.shape[1] != len(columns):
+        raise SystemExit("the training matrix does not match the saved encoder")
+
+    if dry_run:
+        del train
+        con = _connect(memory_limit)
+        n_val = stage_validation(con, features, labels=False)
+        t = time.perf_counter()
+        x = encoder.transform(next(validation_chunks(con, n_val, chunk_rows)))
+        score(winner, x, n_trees)
+        t_chunk = time.perf_counter() - t
+        n_chunks = -(-n_val // chunk_rows)
+        print(
+            f"training rows {x_train.shape[0]:,}; validation {n_val:,} rows in {n_chunks} chunks, "
+            f"about {t_chunk:.1f}s to encode and score one chunk with the saved model"
+        )
+        print(f"peak memory so far {_peak_gb():.1f} GB")
+        print(f"dry run: no label read, no model fitted ({time.perf_counter() - t0:.1f}s)")
+        return None
+
+    y_train = np.asarray(train["label_primary"], dtype=float)
+    del train
+    weight = winner.get_params().get("scale_pos_weight")
+    if weight is not None and not np.isclose(weight, _sample_pos_weight(y_train), rtol=1e-12):
+        raise SystemExit("the training sample's class weight differs from the saved model's")
+
+    # Pass 1: each inspected input alone, and the saved model as the reference.
+    params = tree_settings(winner, audit.single_input_trees, audit.single_input_depth)
+    fits: dict[str, tuple[Any, np.ndarray | None, int]] = {"winner": (winner, None, n_trees)}
+    seconds = {}
+    for name, cols in single_cols.items():
+        model, seconds[name] = _fit(params, x_train[:, cols], y_train)
+        fits[name] = (model, cols, audit.single_input_trees)
+        print(f"fitted {name} alone: {seconds[name]}s; peak {_peak_gb():.1f} GB", flush=True)
+    con = _connect(memory_limit)
+    n_val = stage_validation(con, features, labels=True)
+    scores, y, domain, history = _score_validation(con, n_val, encoder, fits, chunk_rows)
+    result_winner = _metrics(scores["winner"], y, domain, history, p.precision_target)
+    got = result_winner["all"]["pr_auc"]
+    if not np.isclose(got, stored_winner, rtol=1e-9, atol=0.0):
+        raise SystemExit(f"the saved model does not reproduce its report: {got} vs {stored_winner}")
+    print(f"saved model reproduces its validation PR-AUC {stored_winner:.4f}")
+    single = {
+        name: _metrics(scores[name], y, domain, history, p.precision_target) for name in single_cols
+    }
+    flagged = flagged_inputs({n: m["all"]["pr_auc"] for n, m in single.items()}, bar)
+
+    # Pass 2: the chosen model's settings without each ablation set.
+    full = tree_settings(winner, n_trees)
+    ablate = ablation_sets(flagged, audit.partition_check_inputs)
+    fits2 = {}
+    for name, removed in ablate.items():
+        keep = np.setdiff1d(np.arange(len(columns)), input_columns(columns, removed))
+        model, seconds[f"without {name}"] = _fit(full, x_train[:, keep], y_train)
+        fits2[name] = (model, keep, n_trees)
+        print(f"fitted without {name}: {seconds[f'without {name}']}s", flush=True)
+    del x_train
+    scores2, *_ = _score_validation(con, n_val, encoder, fits2, chunk_rows)
+    ablation = {
+        name: _metrics(scores2[name], y, domain, history, p.precision_target) for name in ablate
+    }
+
+    result = {
+        "model": "xgboost",
+        "bar_logistic_regression_pr_auc": bar,
+        "winner": result_winner,
+        "single_input": single,
+        "flagged": flagged,
+        "single_input_settings": {
+            "max_depth": params["max_depth"],
+            "n_estimators": params["n_estimators"],
+        },
+        "ablation": {
+            name: {
+                "removed": ablate[name],
+                "columns_kept": len(fits2[name][1]),
+                **m,
+                "pr_auc_change": m["all"]["pr_auc"] - result_winner["all"]["pr_auc"],
+            }
+            for name, m in ablation.items()
+        },
+        "fit_seconds": seconds,
+        "validation_rows": n_val,
+        "selection": "validation only; the test set is not read",
+        "peak_gb": round(_peak_gb(), 2),
+    }
+    out = out_dir / "xgboost_leakage.json"
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(out)
+
+    def line(name: str, m: dict[str, Any]) -> str:
+        return (
+            f"{name:<46}{m['all']['pr_auc']:>8.4f}{m['with_history']['pr_auc']:>9.4f}"
+            f"{m['without_history']['pr_auc']:>9.4f}{m['all']['recall_at_precision']:>9.4f}"
+        )
+
+    print(f"{'validation PR-AUC':<46}{'all':>8}{'history':>9}{'none':>9}{'rec@p':>9}")
+    print(line("saved model", result_winner))
+    for name, m in single.items():
+        print(line(("* " if name in flagged else "  ") + f"{name} alone", m))
+    for name, m in ablation.items():
+        print(
+            line(f"  without {name}", m) + f"  ({result['ablation'][name]['pr_auc_change']:+.4f})"
+        )
+    print(f"flagged (alone >= {bar:.4f}): {', '.join(flagged) or 'none'}")
+    print(f"written {out} ({time.perf_counter() - t0:.0f}s, peak {_peak_gb():.1f} GB)")
+    return result
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Leakage audit of the saved audit trees.")
-    parser.add_argument("step", choices=["importance"])
+    parser.add_argument("step", choices=["importance", "separation"])
+    parser.add_argument("--dry-run", action="store_true", help="sizes and timing, read no label")
+    parser.add_argument("--features", type=Path, default=DEFAULT_FEATURES)
+    parser.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument("--memory-limit", default="14GB")
     args = parser.parse_args(argv)
-    importance(args.out_dir)
+    if args.step == "importance":
+        importance(args.out_dir)
+    else:
+        separation(
+            load_preregistration(),
+            args.features,
+            args.sample,
+            args.out_dir,
+            dry_run=args.dry_run,
+            memory_limit=args.memory_limit,
+        )
 
 
 if __name__ == "__main__":

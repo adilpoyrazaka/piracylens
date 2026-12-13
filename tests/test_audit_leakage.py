@@ -9,11 +9,16 @@ import xgboost as xgb
 
 from piracylens.audit.leakage import (
     NGRAM_INPUT,
+    ablation_sets,
     column_gain,
     column_inputs,
+    flagged_inputs,
     gain_by_input,
     importance,
+    input_columns,
     inspected_inputs,
+    separation,
+    tree_settings,
 )
 from piracylens.audit.models import AuditEncoder
 from piracylens.audit.preregistration import load_preregistration
@@ -135,3 +140,110 @@ def test_gain_of_an_input_sums_over_its_columns():
     ]
     assert rows[0]["share"] == pytest.approx(0.5)
     assert rows[1]["cumulative_share"] == pytest.approx(0.9)
+
+
+# Single-input separation and ablation ------------------------------------------------------
+
+
+def _audited(tmp_path, design, *, flip_test=False):
+    from test_audit_models import _lr_then_xgb, _table, _write
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    features = _write(tmp_path / "f.parquet", _table(flip_test=flip_test))
+    _lr_then_xgb(tmp_path, design, features, "out")
+    importance(tmp_path / "out")
+    return features, tmp_path / "out-sample.parquet", tmp_path / "out"
+
+
+@pytest.fixture
+def design():
+    import dataclasses
+
+    p = load_preregistration()
+    return dataclasses.replace(p, train_requests=40, ngram_min_df=1, bootstrap_resamples=20)
+
+
+def test_separation_scores_each_input_and_ablates(tmp_path, design):
+    features, sample, out = _audited(tmp_path, design)
+    r = separation(design, features, sample, out, chunk_rows=37)
+    inspected = json.loads((out / "xgboost_importance.json").read_text())["inspected"]
+    assert list(r["single_input"]) == inspected
+    bar = r["bar_logistic_regression_pr_auc"]
+    assert r["flagged"] == [n for n in inspected if r["single_input"][n]["all"]["pr_auc"] >= bar]
+    pair = "urls_in_request+urls_for_domain"
+    assert list(r["ablation"]) == [*r["flagged"], pair]
+    assert r["ablation"][pair]["removed"] == ["urls_in_request", "urls_for_domain"]
+    n_cols = joblib.load(out / "xgboost.joblib")["encoder"].n_columns
+    assert r["ablation"][pair]["columns_kept"] == n_cols - 2
+    assert r["single_input_settings"] == {"max_depth": 6, "n_estimators": 100}
+    for a in r["ablation"].values():
+        assert a["pr_auc_change"] == pytest.approx(
+            a["all"]["pr_auc"] - r["winner"]["all"]["pr_auc"]
+        )
+    stored = json.loads((out / "xgboost.json").read_text())["results"]
+    want = next(e for e in stored if e["subset"] == "all")["pr_auc"]["model"]["value"]
+    assert r["winner"]["all"]["pr_auc"] == pytest.approx(want, rel=1e-9)
+    assert json.loads((out / "xgboost_leakage.json").read_text())["flagged"] == r["flagged"]
+
+
+def test_separation_never_reads_test_labels(tmp_path, design):
+    a = separation(design, *_audited(tmp_path / "a", design), chunk_rows=37)
+    b = separation(design, *_audited(tmp_path / "b", design, flip_test=True), chunk_rows=37)
+    for key in ("winner", "single_input", "flagged", "ablation"):
+        assert a[key] == b[key]
+
+
+def test_separation_stops_when_the_saved_model_does_not_reproduce(tmp_path, design):
+    features, sample, out = _audited(tmp_path, design)
+    report = json.loads((out / "xgboost.json").read_text())
+    for e in report["results"]:
+        if e["subset"] == "all":
+            e["pr_auc"]["model"]["value"] += 0.01
+    (out / "xgboost.json").write_text(json.dumps(report))
+    with pytest.raises(SystemExit, match="does not reproduce its report"):
+        separation(design, features, sample, out, chunk_rows=37)
+    assert not (out / "xgboost_leakage.json").exists()
+
+
+def test_separation_needs_the_models_sample_and_the_importance(tmp_path, design):
+    features, sample, out = _audited(tmp_path, design)
+    with pytest.raises(SystemExit, match="must already hold"):
+        separation(design, features, tmp_path / "other-sample.parquet", out)
+    assert not (tmp_path / "other-sample.parquet").exists()
+    (out / "xgboost_importance.json").unlink()
+    with pytest.raises(SystemExit, match="run the importance step first"):
+        separation(design, features, sample, out)
+
+
+def test_separation_dry_run_reads_no_label(tmp_path, design, capsys):
+    from test_audit_models import _table, _write
+
+    _, sample, out = _audited(tmp_path, design)
+    blind = _write(tmp_path / "blind.parquet", _table(labels=False))
+    assert separation(design, blind, sample, out, dry_run=True, chunk_rows=37) is None
+    assert "no label read" in capsys.readouterr().out
+    assert not (out / "xgboost_leakage.json").exists()
+
+
+def test_flags_ablation_sets_and_settings():
+    assert flagged_inputs({"a": 0.5, "b": 0.6, "c": 0.7}, 0.6) == ["b", "c"]
+    assert ablation_sets(["b"], ("u1", "u2")) == {"b": ["b"], "u1+u2": ["u1", "u2"]}
+    cols = [(NGRAM_INPUT, "ab"), ("tld", "com"), ("tld", "net"), ("self_filed", "self_filed")]
+    assert input_columns(cols, ["tld"]).tolist() == [1, 2]
+    assert input_columns(cols, ["tld", "self_filed"]).tolist() == [1, 2, 3]
+    with pytest.raises(RuntimeError, match=r"without encoded columns: \['market'\]"):
+        input_columns(cols, ["market"])
+    _, model, *_ = _fit(n_trees=5)
+    model.set_params(scale_pos_weight=3.0)
+    s = tree_settings(model, 2, depth=6)
+    assert (s["n_estimators"], s["max_depth"], s["scale_pos_weight"]) == (2, 6, 3.0)
+    assert tree_settings(model, 4)["max_depth"] == 3
+
+
+def test_separation_stops_when_the_class_weight_differs(tmp_path, design):
+    features, sample, out = _audited(tmp_path, design)
+    saved = joblib.load(out / "xgboost.joblib")
+    saved["model"].set_params(scale_pos_weight=123.0)
+    joblib.dump(saved, out / "xgboost.joblib")
+    with pytest.raises(SystemExit, match="class weight differs"):
+        separation(design, features, sample, out, chunk_rows=37)
