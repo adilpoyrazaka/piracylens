@@ -48,6 +48,12 @@ AUDIT_ABLATIONS = frozenset({"winner_settings_without_flagged_input"})
 AUDIT_ABLATION_TARGETS = frozenset({"each_flagged_input_and_partition_inputs_together"})
 AUDIT_ON_FAILURE = frozenset({"reopen_inputs_and_rerun_all_models"})
 EXPLANATION_METHODS = frozenset({"tree_shap_margin"})
+FINAL_MODELS = frozenset({"xgboost"})
+FINAL_THRESHOLDS = frozenset({"stored_validation_threshold"})
+FINAL_UNSEEN = frozenset({"first_appearance_on_or_after_test_start"})
+FINAL_STABILITY_ROWS = frozenset({"stored_sample_subset"})
+FINAL_SOURCE_RULES = frozenset({"only_listed_sources"})
+FINAL_PUBLIC_NAMES = frozenset({"after_wording_check"})
 PRIMARY_METRICS = frozenset({"pr_auc"})
 OTHER_METRICS = frozenset({"recall_at_precision", "brier"})
 INPUTS = frozenset(
@@ -100,6 +106,7 @@ _TOP = frozenset(
         "checks",
         "leakage_audit",
         "explanation",
+        "final_evaluation",
     }
 )
 _PERIODS = ("train", "validation", "test")
@@ -163,6 +170,19 @@ class LeakageAuditDesign:
     ablation: str
     ablation_targets: str
     on_failure: str
+
+
+@dataclass(frozen=True)
+class FinalEvaluationDesign:
+    """The single test run and its checks, fixed before the test set is read."""
+
+    model: str
+    threshold: str
+    unseen_domains: str
+    stability_rows: str
+    reporter_inputs: tuple[str, ...]
+    source_subset_rule: str
+    public_names: str
 
 
 @dataclass(frozen=True)
@@ -246,6 +266,7 @@ class Preregistration:
     xgboost: XgboostDesign
     leakage_audit: LeakageAuditDesign
     explanation: ExplanationDesign
+    final_evaluation: FinalEvaluationDesign
 
     def require_train_requests(self) -> int:
         """Return the training size, or stop if it has not been fixed yet."""
@@ -407,6 +428,7 @@ def parse_preregistration(data: Any) -> Preregistration:
     xgboost = _xgboost(mod["xgboost"])
     leakage_audit = _leakage_audit(top["leakage_audit"], frozenset(inputs))
     explanation = _explanation(top["explanation"])
+    final_evaluation = _final_evaluation(top["final_evaluation"], frozenset(inputs))
 
     met = _mapping(
         top["metrics"],
@@ -515,6 +537,33 @@ def parse_preregistration(data: Any) -> Preregistration:
         xgboost=xgboost,
         leakage_audit=leakage_audit,
         explanation=explanation,
+        final_evaluation=final_evaluation,
+    )
+
+
+def _final_evaluation(obj: Any, inputs: frozenset[str]) -> FinalEvaluationDesign:
+    where = "final_evaluation"
+    fe = _mapping(
+        obj,
+        {
+            "model",
+            "threshold",
+            "unseen_domains",
+            "stability_rows",
+            "reporter_inputs",
+            "source_subset_rule",
+            "public_names",
+        },
+        where,
+    )
+    return FinalEvaluationDesign(
+        model=_choice(fe, "model", where, FINAL_MODELS),
+        threshold=_choice(fe, "threshold", where, FINAL_THRESHOLDS),
+        unseen_domains=_choice(fe, "unseen_domains", where, FINAL_UNSEEN),
+        stability_rows=_choice(fe, "stability_rows", where, FINAL_STABILITY_ROWS),
+        reporter_inputs=_names(fe, "reporter_inputs", where, inputs),
+        source_subset_rule=_choice(fe, "source_subset_rule", where, FINAL_SOURCE_RULES),
+        public_names=_choice(fe, "public_names", where, FINAL_PUBLIC_NAMES),
     )
 
 

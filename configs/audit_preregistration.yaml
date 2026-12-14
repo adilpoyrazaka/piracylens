@@ -265,6 +265,31 @@ leakage_audit:
   ablation_targets: "each_flagged_input_and_partition_inputs_together"
   on_failure: "reopen_inputs_and_rerun_all_models"
 
+final_evaluation:
+  # The single test evaluation and the checks, fixed after the leakage audit and the SHAP
+  # explanation and before the test set was read. One run reads the test set; it refuses to
+  # start when its report already exists.
+  model: "xgboost"
+  # The stored validation threshold and isotonic calibrator are applied unchanged; precision
+  # and recall at that threshold are reported as reached on test. PR-AUC and Brier are paired
+  # with the domain past rate and the logistic regression, by history and for domains that
+  # first appear on or after the test start, with the design's domain-level bootstrap.
+  threshold: "stored_validation_threshold"
+  unseen_domains: "first_appearance_on_or_after_test_start"
+  # Each check refits the chosen model's settings on a variant of the stored training sample
+  # with the saved encoding, the class weight recomputed from the variant's rows, and is
+  # scored on validation and test in the same run against the chosen model on the same rows.
+  # Stability keeps the sample's requests filed from checks.stability_train_start (a subset
+  # of the stored sample, no new draw).
+  stability_rows: "stored_sample_subset"
+  # The reporter ablation and the no-reporter model are one refit without these inputs.
+  reporter_inputs: ["reporter_group", "reporter_brand", "self_filed"]
+  # Source subset: requests whose owner entered the scope only through the sources in
+  # checks.source_subset.
+  source_subset_rule: "only_listed_sources"
+  # Owner-group and reporter names stay out of public text until a wording check.
+  public_names: "after_wording_check"
+
 explanation:
   # SHAP values of the chosen gradient-boosted trees, fixed before any SHAP value was
   # computed. They describe what the model learned, not why Google decided; they change no
@@ -325,3 +350,5 @@ explanation:
 # single-input score or ablation was computed.
 # 2026-12-13: added explanation after the leakage audit passed and before any SHAP value was
 # computed.
+# 2026-12-14: added final_evaluation after the SHAP explanation and before the test set was
+# read; it details checks and business_metric for the single test run.

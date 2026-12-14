@@ -90,6 +90,15 @@ def test_repo_design_file_is_valid():
     ex = p.explanation
     assert (ex.method, ex.validation_rows, ex.batch_rows) == ("tree_shap_margin", 100000, 500)
     assert (ex.top_columns, ex.top_ngrams, ex.interactions) == (10, 20, False)
+    fe = p.final_evaluation
+    assert (fe.model, fe.threshold) == ("xgboost", "stored_validation_threshold")
+    assert fe.unseen_domains == "first_appearance_on_or_after_test_start"
+    assert fe.stability_rows == "stored_sample_subset"
+    assert fe.reporter_inputs == ("reporter_group", "reporter_brand", "self_filed")
+    assert (fe.source_subset_rule, fe.public_names) == (
+        "only_listed_sources",
+        "after_wording_check",
+    )
 
 
 def test_empty_training_size_stops_training(raw):
@@ -212,6 +221,16 @@ def test_filled_training_size_is_returned(raw):
         (["explanation", "interactions"], True, "must be false"),
         (["explanation", "interactions"], "no", "true or false"),
         (["explanation", "extra"], 1, "unexpected fields"),
+        (["final_evaluation"], _DROP, "missing fields"),
+        (["final_evaluation", "model"], "logreg", "is not one of"),
+        (["final_evaluation", "threshold"], "test", "is not one of"),
+        (["final_evaluation", "unseen_domains"], "none", "is not one of"),
+        (["final_evaluation", "stability_rows"], "new_draw", "is not one of"),
+        (["final_evaluation", "reporter_inputs"], [], "non-empty list"),
+        (["final_evaluation", "reporter_inputs"], ["reporter_name"], "unknown names"),
+        (["final_evaluation", "source_subset_rule"], "any", "is not one of"),
+        (["final_evaluation", "public_names"], "now", "is not one of"),
+        (["final_evaluation", "extra"], 1, "unexpected fields"),
     ],
 )
 def test_schema_violations_are_rejected(raw, path, value, message):
