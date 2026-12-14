@@ -190,6 +190,15 @@ python -m piracylens.audit.explain
 
 Explains a uniform random sample of validation rows (size and seed from the `explanation` section of the design file, fixed before any value was computed) with exact tree SHAP over the trees the chosen model is scored with, in log-odds units. Every encoded column gets a value, so rows are processed in batches and the values are summed per input at once; each batch is checked to add up to the model's score. Writes `data/interim/audit_models/xgboost_shap.json`: mean absolute and mean signed SHAP per input, overall and by domain history, the strongest columns of the owner group, reporter group and reporter brand inputs, and the strongest n-grams. The values describe what the model learned, not why a request was decided as it was. The test set is not read, and no label is read. `--dry-run` times two batches and writes nothing.
 
+### 12. Evaluate once on the test set
+
+```bash
+python -m piracylens.audit.evaluate --dry-run
+python -m piracylens.audit.evaluate
+```
+
+The single test run, with settings from the `final_evaluation`, `checks` and `business_metric` sections of the design file, all committed before the test set was read. It refuses to start when `data/interim/audit_models/evaluation_test.json` exists, so the test set is read once. The chosen trees are scored on test with the stored validation threshold and calibrator, unchanged: PR-AUC and Brier are paired with the domain past rate and the logistic regression, overall, by domain history and for domains that first appear on or after the test start, with domain-level bootstrap intervals; precision, recall and the business metric (the share and count of test no-action URLs in flagged rows) are reported at the stored threshold. The checks refit the chosen model's settings on variants of the stored training sample (requests filed from the stability start; without the excluded owner groups; without the reporter inputs) and compare each with the chosen model on the same validation and test rows; per-group figures cover owner groups with enough test rows, and the no-reporter comparison is repeated on requests whose owner entered the scope only through the design's source subset. The test scores are saved to `evaluation_test_scores.npz` before the report is computed. It stops before reading test unless the saved model reproduces its stored validation PR-AUC. `--dry-run` reads no label and no outcome counter, and times one test chunk.
+
 ## Development
 
 ```bash

@@ -574,6 +574,15 @@ def _worker(task: tuple[str, list[tuple[str, str]], int, int, float]) -> dict:
     return _resample_block(cases, draws, start, stop, target)
 
 
+def domain_draws(n_domains: int, seed: int, resamples: int) -> np.ndarray:
+    """Domain-level resamples as counts per domain (resamples x domains), from the seed."""
+    rng = np.random.default_rng(seed)
+    draws = np.empty((resamples, n_domains), dtype=np.int32)
+    for b in range(resamples):
+        draws[b] = np.bincount(rng.integers(0, n_domains, n_domains), minlength=n_domains)
+    return draws
+
+
 def bootstrap(
     cases: dict[tuple[str, str], Ranked],
     n_domains: int,
@@ -588,10 +597,7 @@ def bootstrap(
     many worker processes share the resamples. Workers are started fresh (not forked from this
     multi-threaded process) and read the arrays through memory-mapped files in `scratch`.
     """
-    rng = np.random.default_rng(p.seed)
-    draws = np.empty((resamples, n_domains), dtype=np.int32)
-    for b in range(resamples):
-        draws[b] = np.bincount(rng.integers(0, n_domains, n_domains), minlength=n_domains)
+    draws = domain_draws(n_domains, p.seed, resamples)
     step = -(-resamples // max(1, workers))
     blocks = [(s, min(s + step, resamples)) for s in range(0, resamples, step)]
     if len(blocks) == 1:
