@@ -199,6 +199,15 @@ python -m piracylens.audit.evaluate
 
 The single test run, with settings from the `final_evaluation`, `checks` and `business_metric` sections of the design file, all committed before the test set was read. It refuses to start when `data/interim/audit_models/evaluation_test.json` exists, so the test set is read once. The chosen trees are scored on test with the stored validation threshold and calibrator, unchanged: PR-AUC and Brier are paired with the domain past rate and the logistic regression, overall, by domain history and for domains that first appear on or after the test start, with domain-level bootstrap intervals; precision, recall and the business metric (the share and count of test no-action URLs in flagged rows) are reported at the stored threshold. The checks refit the chosen model's settings on variants of the stored training sample (requests filed from the stability start; without the excluded owner groups; without the reporter inputs) and compare each with the chosen model on the same validation and test rows; per-group figures cover owner groups with enough test rows, and the no-reporter comparison is repeated on requests whose owner entered the scope only through the design's source subset. The test scores are saved to `evaluation_test_scores.npz` before the report is computed. It stops before reading test unless the saved model reproduces its stored validation PR-AUC. `--dry-run` reads no label and no outcome counter, and times one test chunk.
 
+### 13. Post-hoc analyses of the test scores
+
+```bash
+python -m piracylens.audit.posthoc --dry-run
+python -m piracylens.audit.posthoc
+```
+
+Analyses declared in the `posthoc` section of the design file after the single test run and before any of their figures was computed; they do not replace the test results above. They read the test scores saved by that run and the training split, not the test split again, and change no model, threshold or input. They repeat the headline test figures without one owner group; compare the model with a score that is each owner group's training label rate, overall and without that group, with domain-level intervals; and summarise each owner group's lift (test PR-AUC divided by its test label rate, the PR-AUC of a ranking by chance) weighted by test rows. Writes `data/interim/audit_models/posthoc_test.json`. `--dry-run` checks that the saved group codes match the test split's owner groups and reads no test label.
+
 ## Development
 
 ```bash
