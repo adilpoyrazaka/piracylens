@@ -208,6 +208,36 @@ python -m piracylens.audit.posthoc
 
 Analyses declared in the `posthoc` section of the design file after the single test run and before any of their figures was computed; they do not replace the test results above. They read the test scores saved by that run and the training split, not the test split again, and change no model, threshold or input. They repeat the headline test figures without one owner group; compare the model with a score that is each owner group's training label rate, overall and without that group, with domain-level intervals; and summarise each owner group's lift (test PR-AUC divided by its test label rate, the PR-AUC of a ranking by chance) weighted by test rows. Writes `data/interim/audit_models/posthoc_test.json`. `--dry-run` checks that the saved group codes match the test split's owner groups and reads no test label.
 
+## Copy detection films
+
+Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
+
+```bash
+python -m piracylens.detect.download_films --dry-run
+python -m piracylens.detect.download_films
+```
+
+Downloads each film from [Blender's video site](https://video.blender.org) to `data/raw/films/`, about 1.7 GB in total. A file is kept only if its size matches what the site reports and its picture height and duration match the list. The first download records the address, size, SHA-256 and picture properties of every file in `configs/detection_films_manifest.json`; later runs check local files against it and download only what is missing. `--dry-run` asks the site for the file sizes and downloads nothing.
+
+Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
+
+| Film | License | Credit |
+| --- | --- | --- |
+| Elephants Dream (2006) | [CC BY 2.5](https://orange.blender.org/press/) | (c) copyright 2006, Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org |
+| Big Buck Bunny (2008) | [CC BY 3.0](https://peach.blender.org/about) | (c) copyright 2008, Blender Foundation / www.bigbuckbunny.org |
+| Sintel (2010) | [CC BY 3.0](https://durian.blender.org/sharing/) | © copyright Blender Foundation \| durian.blender.org |
+| Tears of Steel (2012) | [CC BY 3.0](https://mango.blender.org/sharing/) | (CC) Blender Foundation \| mango.blender.org |
+| Cosmos Laundromat: First Cycle (2015) | [CC BY](https://video.blender.org/videos/watch/f507dfdc-e73e-45a4-9778-d758cbe1ce96) | (CC) Blender Foundation \| studio.blender.org |
+| Glass Half (2015) | [CC BY 3.0](https://studio.blender.org/films/glass-half/pages/licensing) | (CC) Blender Foundation \| studio.blender.org |
+| Caminandes: Llamigos (2016) | [CC BY](https://video.blender.org/videos/watch/23f3ef79-15dc-44c5-aa45-cf92e78a4509) | (CC) Blender Foundation \| studio.blender.org |
+| The Daily Dweebs (2017) | [CC BY](https://video.blender.org/videos/watch/7b2eff2a-35f2-4403-9d88-d0dd6e4b5ba1) | (CC) Blender Foundation \| studio.blender.org |
+| Spring (2019) | [CC BY 4.0](https://studio.blender.org/films/spring/pages/about/) | © Blender Foundation \| cloud.blender.org/spring |
+| Coffee Run (2020) | [CC BY 4.0](https://studio.blender.org/films/coffee-run/pages/licensing) | (CC) Blender Foundation \| studio.blender.org |
+| Sprite Fright (2021) | [CC BY 1.0](https://studio.blender.org/projects/sprite-fright/pages/about/) | (CC) Blender Foundation \| studio.blender.org |
+| Wing It! (2023) | [CC BY 4.0](https://studio.blender.org/projects/wing-it/pages/licensing/) | (CC) Blender Foundation \| studio.blender.org |
+
+Distorted versions of these films are made by this project and are not endorsed by Blender. Logos and trademarks are not covered by the licenses, and soundtracks are not used.
+
 ## Development
 
 ```bash
@@ -226,6 +256,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
+  detect/           copy detection: source film list and download
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```

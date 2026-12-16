@@ -13,6 +13,8 @@ dependencies = [
     # Modelling (CPU build of XGBoost: no CUDA libraries are needed without an NVIDIA GPU).
     "scikit-learn>=1.9",
     "xgboost-cpu>=3.4",
+    # Video reading; the headless build needs no display libraries.
+    "opencv-python-headless>=5.1",
 ]
 
 [project.optional-dependencies]
