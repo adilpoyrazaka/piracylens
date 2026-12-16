@@ -1,0 +1,53 @@
+# Stretches of film left out of the copy detection study, in whole seconds.
+# The rule was fixed before the films were inspected: a stretch is cut if it
+# shows a studio or project logo, the film's title, or credits, full-screen or
+# over the picture. Story text and scenes after the credits stay. Short gaps
+# between two such texts in one opening are cut with them, and so is a black
+# lead-in or a closing card ("The End") that joins directly onto a cut.
+#
+# Times were read from one picture per second, the same instants the study
+# samples. start is the first second left out, end the first second kept again;
+# null means the rest of the film.
+checked_on: 2026-12-16
+cuts:
+  big-buck-bunny:
+    - {start: 0, end: 5, reason: title}
+    - {start: 495, end: 619, reason: credits}
+  caminandes-llamigos:
+    - {start: 0, end: 6, reason: title}
+    - {start: 140, end: null, reason: credits}
+  coffee-run:
+    - {start: 0, end: 7, reason: title}
+    - {start: 161, end: null, reason: credits}
+  cosmos-laundromat:
+    - {start: 0, end: 18, reason: opening}
+    - {start: 52, end: 59, reason: title}
+    - {start: 602, end: null, reason: credits}
+  elephants-dream:
+    - {start: 0, end: 19, reason: title}
+    - {start: 566, end: null, reason: credits}
+  glass-half:
+    - {start: 0, end: 6, reason: title}
+    - {start: 172, end: 186, reason: credits}
+    - {start: 189, end: null, reason: credits}
+  sintel:
+    - {start: 0, end: 23, reason: opening}
+    - {start: 91, end: 99, reason: title}
+    - {start: 745, end: null, reason: credits}
+  spring:
+    - {start: 17, end: 23, reason: opening}
+    - {start: 418, end: null, reason: credits}
+  sprite-fright:
+    - {start: 0, end: 10, reason: opening}
+    - {start: 555, end: null, reason: credits}
+  tears-of-steel:
+    - {start: 0, end: 9, reason: opening}
+    - {start: 20, end: 23, reason: opening}
+    - {start: 65, end: 70, reason: title}
+    - {start: 588, end: 710, reason: credits}
+  the-daily-dweebs:
+    - {start: 0, end: 4, reason: title}
+    - {start: 53, end: null, reason: credits}
+  wing-it:
+    - {start: 0, end: 8, reason: title}
+    - {start: 183, end: null, reason: credits}

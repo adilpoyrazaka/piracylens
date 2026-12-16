@@ -26,7 +26,7 @@ sampling:
   frames_per_second: 1
   clip_seconds: 10
   min_luma_std: 8
-  cuts_file: null
+  cuts_file: configs/detection_cuts.yaml
 
 # The test-only types are used neither in training nor on validation, so they
 # cannot influence the choice of a model or a threshold. Every evaluated clip
@@ -82,4 +82,9 @@ extras:
   outside_test_options: [vsc22, disc21]
   outside_test: null
 
-change_log: []
+change_log:
+  - date: 2026-12-16
+    change: >-
+      sampling.cuts_file filled with the list of logos, titles and credits to
+      leave out. The cutting rule was fixed before the films were inspected;
+      no frame had been extracted for the study and no model had been run.
