@@ -4,7 +4,7 @@
 
 Machine learning prototype for four anti-piracy tasks: detecting modified video copies, auditing copyright takedown requests, forecasting takedown volume, and clustering pirate domains.
 
-> **Status:** work in progress. The data pipeline for the Google Transparency Report copyright dataset is in place. No models have been trained yet, so this README reports no results.
+> **Status:** work in progress. The data pipeline and the takedown audit models are in place; copy detection, volume forecasting and domain clustering are not built yet. Results will be added here when the project is complete.
 
 ## Requirements
 
