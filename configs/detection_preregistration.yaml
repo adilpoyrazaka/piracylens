@@ -1,0 +1,85 @@
+# Design of the copy detection study, fixed before any frame was extracted and
+# before any model was run. Values are judgment unless a comment says measured.
+# Empty slots (null) must be filled and committed before the step that uses
+# them; the loader refuses to hand out a design with the slots a step needs empty.
+fixed_on: 2026-12-16
+seed: 20261216
+
+# Films are split whole. The only live-action film is placed in the test set, to
+# show whether a model trained on animation carries over. The other films are
+# shuffled with the seed, in alphabetical order of their ids, until the first
+# draw that reaches every minimum: the first three go to test, the next two to
+# validation, the rest to training. One seed was tried; its seventh draw was
+# the first to reach the minimums.
+split:
+  drawn_test_films: 3
+  drawn_validation_films: 2
+  min_minutes: {train: 40, validation: 10, drawn_test: 15}
+  train: [big-buck-bunny, cosmos-laundromat, spring, sprite-fright, the-daily-dweebs, wing-it]
+  validation: [caminandes-llamigos, elephants-dream]
+  test: [coffee-run, glass-half, sintel, tears-of-steel]
+
+# Frames are taken by time, because one film runs at 60 frames per second and
+# the others at 24 (measured). Credits, title cards and logos are removed with a
+# list of times made by hand; flat frames (fades, black) by their contrast.
+sampling:
+  frames_per_second: 1
+  clip_seconds: 10
+  min_luma_std: 8
+  cuts_file: null
+
+# The test-only types are used neither in training nor on validation, so they
+# cannot influence the choice of a model or a threshold. Every evaluated clip
+# gets each type once; settings holds the strengths of every type.
+distortions:
+  training: [reencode, resize, crop, brightness_contrast, blur, text_overlay]
+  test_only: [mirror, rotation, picture_in_picture, screen_recording]
+  settings: null
+
+# The backbone and the number of unfrozen blocks are chosen by the main metric
+# on validation. Ties go to fewer unfrozen blocks, then to the first backbone.
+# PCA is fitted on training frames only.
+models:
+  baselines: [phash, frozen_cnn]
+  backbones: [EfficientNetB0, ResNet50]
+  unfrozen_blocks: [1, 2]
+  loss: triplet
+  with_and_without_pca: true
+  training: null
+
+# The catalogue holds the undistorted frames of all films. A clip's score for a
+# film is the mean, over the clip's frames, of the best similarity to any frame
+# of that film; its final score is the highest over the films. Each clip is
+# scored with its own film in the catalogue (a copy) and without it (not a copy).
+# similarity: cosine for the networks, share of equal bits for the perceptual hash.
+
+# Main metric: average precision per distortion type, averaged with equal
+# weights over all types; also reported for the training and the test-only types.
+# precision_at_1: the share of copies whose highest-scoring film is the right one.
+# The business metric is the share of copies found at the threshold that gives
+# the false alarm rate on validation, set for each model separately.
+metrics:
+  main: mean_average_precision
+  others: [roc_auc, precision_at_1, search_time]
+  business: copies_found_at_false_alarm_rate
+  false_alarm_rate: 0.05
+
+# Neighbouring clips look alike, so whole blocks of time are resampled, within
+# each film. The fine-tuned network counts as better than the frozen one only if
+# the whole interval of the difference in the main metric on test, both without
+# PCA, lies above zero. The test set is read once; results are also given per
+# film and separately for the live-action film.
+evidence:
+  bootstrap_resamples: 1000
+  block_seconds: 60
+  confidence: 0.95
+  test_reads: 1
+
+# Grad-CAM is shown for randomly drawn test clips, not for selected ones.
+# The outside test runs once, with the chosen model and threshold unchanged.
+extras:
+  grad_cam_clips: 20
+  outside_test_options: [vsc22, disc21]
+  outside_test: null
+
+change_log: []

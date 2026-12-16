@@ -1,0 +1,130 @@
+"""Tests for the copy detection design file and its loader."""
+
+import dataclasses
+from pathlib import Path
+
+import pytest
+import yaml
+
+from piracylens.detect.films import load_films
+from piracylens.detect.preregistration import (
+    DesignError,
+    draw_split,
+    load_design,
+    parse_design,
+)
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+DESIGN = CONFIGS / "detection_preregistration.yaml"
+FILMS = load_films(CONFIGS / "detection_films.yaml").films
+
+
+def _raw() -> dict:
+    return yaml.safe_load(DESIGN.read_text(encoding="utf-8"))
+
+
+def _filled() -> dict:
+    data = _raw()
+    types = data["distortions"]["training"] + data["distortions"]["test_only"]
+    data["distortions"]["settings"] = {name: {} for name in types}
+    data["sampling"]["cuts_file"] = "configs/cuts.yaml"
+    data["models"]["training"] = {"epochs": 1}
+    data["extras"]["outside_test"] = "disc21"
+    return data
+
+
+def test_repo_split_uses_every_film_once():
+    split = load_design(DESIGN, FILMS).split
+    listed = split.train + split.validation + split.test
+    assert sorted(listed) == sorted(film.id for film in FILMS)
+    assert "tears-of-steel" in split.test
+
+
+def test_split_does_not_depend_on_the_order_of_the_film_list():
+    rule = _raw()["split"]
+    seed = _raw()["seed"]
+    assert draw_split(reversed(FILMS), seed, rule) == draw_split(FILMS, seed, rule)
+
+
+def test_swapped_films_are_rejected():
+    data = _raw()
+    split = data["split"]
+    split["train"] = sorted([*split["train"][1:], "sintel"])
+    split["test"] = sorted([f for f in split["test"] if f != "sintel"] + ["big-buck-bunny"])
+    with pytest.raises(DesignError, match="not the ones the rule draws"):
+        parse_design(data, FILMS)
+
+
+def test_impossible_minimum_is_rejected():
+    rule = _raw()["split"]
+    rule["min_minutes"]["train"] = 90
+    with pytest.raises(DesignError, match="no draw reaches"):
+        draw_split(FILMS, 1, rule)
+
+
+def test_every_live_action_film_goes_to_test():
+    films = [
+        dataclasses.replace(f, style="live_action") if f.id == "the-daily-dweebs" else f
+        for f in FILMS
+    ]
+    split = draw_split(films, 1, _raw()["split"])
+    assert {"tears-of-steel", "the-daily-dweebs"} <= set(split.test)
+
+
+@pytest.mark.parametrize(
+    ("section", "slot", "steps"),
+    [
+        ("sampling", "cuts_file", ("frames", "training")),
+        ("distortions", "settings", ("training",)),
+        ("models", "training", ("training",)),
+        ("extras", "outside_test", ("training",)),
+    ],
+)
+def test_step_is_refused_while_its_slot_is_empty(section, slot, steps):
+    complete = parse_design(_filled(), FILMS)
+    data = _filled()
+    data[section][slot] = None
+    design = parse_design(data, FILMS)
+    for step in ("frames", "training"):
+        complete.require(step)
+        if step in steps:
+            with pytest.raises(DesignError, match=f"{section}.{slot}"):
+                design.require(step)
+        else:
+            design.require(step)
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value", "message"),
+    [
+        ("sampling", "frames_per_second", 0, "positive integer"),
+        ("sampling", "clip_seconds", 7, "whole number of clips"),
+        ("sampling", "extra", 1, "unexpected fields"),
+        ("distortions", "test_only", ["mirror", "crop"], "both trained and held out"),
+        ("distortions", "training", ["crop", "crop"], "repeats a name"),
+        ("distortions", "settings", {"crop": {}}, "exactly the listed types"),
+        ("models", "backbones", [], "non-empty list"),
+        ("models", "unfrozen_blocks", [0], "positive integers"),
+        ("models", "loss", "softmax", "models.loss must be"),
+        ("metrics", "main", "roc_auc", "metrics.main must be"),
+        ("metrics", "false_alarm_rate", 5, "between 0 and 1"),
+        ("evidence", "confidence", 1.0, "between 0 and 1"),
+        ("evidence", "test_reads", True, "positive integer"),
+        ("extras", "outside_test", "other", "must be one of"),
+    ],
+)
+def test_invalid_values_are_rejected(section, field, value, message):
+    data = _filled()
+    data[section][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("seed", "1"), ("fixed_on", "2026-12-16"), ("change_log", None)]
+)
+def test_invalid_top_level_values_are_rejected(field, value):
+    data = _raw()
+    data[field] = value
+    with pytest.raises(DesignError, match=field):
+        parse_design(data, FILMS)

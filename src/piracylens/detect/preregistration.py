@@ -1,0 +1,255 @@
+"""Pre-registered design of the copy detection study.
+
+The design file fixes the film split, the sampling, the distortion types, the
+models, the metrics and the evidence rule before any model output exists. This
+module loads it under a strict schema, redraws the split from the film list and
+refuses to hand out a design whose slots for a step are still empty.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import random
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from piracylens.detect.films import Film
+
+DESIGN = Path("configs/detection_preregistration.yaml")
+MAX_DRAWS = 10_000
+
+# Choices the later code relies on; changing one means changing the study.
+FIXED: Mapping[str, Any] = {
+    "models.loss": "triplet",
+    "models.with_and_without_pca": True,
+    "metrics.main": "mean_average_precision",
+    "metrics.business": "copies_found_at_false_alarm_rate",
+}
+
+# Slots that must be filled before a step may start.
+STEP_SLOTS: Mapping[str, tuple[str, ...]] = {
+    "frames": ("sampling.cuts_file",),
+    "training": (
+        "sampling.cuts_file",
+        "distortions.settings",
+        "models.training",
+        "extras.outside_test",
+    ),
+}
+
+_SCHEMA: Mapping[str, frozenset[str]] = {
+    "split": frozenset(
+        {
+            "drawn_test_films",
+            "drawn_validation_films",
+            "min_minutes",
+            "train",
+            "validation",
+            "test",
+        }
+    ),
+    "sampling": frozenset({"frames_per_second", "clip_seconds", "min_luma_std", "cuts_file"}),
+    "distortions": frozenset({"training", "test_only", "settings"}),
+    "models": frozenset(
+        {"baselines", "backbones", "unfrozen_blocks", "loss", "with_and_without_pca", "training"}
+    ),
+    "metrics": frozenset({"main", "others", "business", "false_alarm_rate"}),
+    "evidence": frozenset({"bootstrap_resamples", "block_seconds", "confidence", "test_reads"}),
+    "extras": frozenset({"grad_cam_clips", "outside_test_options", "outside_test"}),
+}
+_TOP = frozenset({"fixed_on", "seed", "change_log", *_SCHEMA})
+_MIN_MINUTES = frozenset({"train", "validation", "drawn_test"})
+
+
+class DesignError(ValueError):
+    """Raised when the design file violates the schema or a needed slot is empty."""
+
+
+@dataclass(frozen=True)
+class Split:
+    """Film ids per set, each in alphabetical order."""
+
+    train: tuple[str, ...]
+    validation: tuple[str, ...]
+    test: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Design:
+    """Validated design; sections keep the names used in the file."""
+
+    seed: int
+    split: Split
+    sampling: Mapping[str, Any]
+    distortions: Mapping[str, Any]
+    models: Mapping[str, Any]
+    metrics: Mapping[str, Any]
+    evidence: Mapping[str, Any]
+    extras: Mapping[str, Any]
+
+    def require(self, step: str) -> None:
+        """Stop unless every slot the step needs is filled."""
+        empty = []
+        for slot in STEP_SLOTS[step]:
+            section, field = slot.split(".")
+            if getattr(self, section)[field] is None:
+                empty.append(slot)
+        if empty:
+            raise DesignError(f"cannot start {step}: empty slots {empty}")
+
+
+def load_design(path: str | Path, films: Iterable[Film]) -> Design:
+    """Read and validate the design file against the film list."""
+    with Path(path).open(encoding="utf-8") as f:
+        return parse_design(yaml.safe_load(f), films)
+
+
+def parse_design(data: Any, films: Iterable[Film]) -> Design:
+    """Validate an already parsed design document."""
+    top = _mapping(data, _TOP, "top level")
+    sections = {name: _mapping(top[name], fields, name) for name, fields in _SCHEMA.items()}
+    if type(top["fixed_on"]) is not dt.date:
+        raise DesignError("fixed_on must be a date")
+    if not isinstance(top["change_log"], list):
+        raise DesignError("change_log must be a list")
+    seed = _positive_int(top, "seed", "top level")
+    for name, expected in FIXED.items():
+        section, field = name.split(".")
+        if sections[section][field] != expected:
+            raise DesignError(f"{name} must be {expected!r}")
+
+    sampling, evidence = sections["sampling"], sections["evidence"]
+    for name in ("frames_per_second", "clip_seconds", "min_luma_std"):
+        _positive_int(sampling, name, "sampling")
+    for name in ("bootstrap_resamples", "block_seconds", "test_reads"):
+        _positive_int(evidence, name, "evidence")
+    if evidence["block_seconds"] % sampling["clip_seconds"]:
+        raise DesignError("evidence.block_seconds must hold a whole number of clips")
+    _share(evidence, "confidence", "evidence")
+    _share(sections["metrics"], "false_alarm_rate", "metrics")
+    _names(sections["metrics"], "others", "metrics")
+
+    distortions = sections["distortions"]
+    seen = _names(distortions, "training", "distortions")
+    unseen = _names(distortions, "test_only", "distortions")
+    if set(seen) & set(unseen):
+        raise DesignError(
+            f"distortions both trained and held out: {sorted(set(seen) & set(unseen))}"
+        )
+    settings = distortions["settings"]
+    if settings is not None and (
+        not isinstance(settings, dict) or set(settings) != {*seen, *unseen}
+    ):
+        raise DesignError("distortions.settings must describe exactly the listed types")
+
+    models = sections["models"]
+    _names(models, "baselines", "models")
+    _names(models, "backbones", "models")
+    blocks = models["unfrozen_blocks"]
+    if (
+        not isinstance(blocks, list)
+        or not blocks
+        or any(type(b) is not int or b < 1 for b in blocks)
+    ):
+        raise DesignError("models.unfrozen_blocks must list positive integers")
+
+    extras = sections["extras"]
+    _positive_int(extras, "grad_cam_clips", "extras")
+    options = _names(extras, "outside_test_options", "extras")
+    if extras["outside_test"] is not None and extras["outside_test"] not in options:
+        raise DesignError(f"extras.outside_test must be one of {list(options)}")
+
+    return Design(
+        seed=seed,
+        split=_split(sections["split"], seed, tuple(films)),
+        sampling=sampling,
+        distortions=distortions,
+        models=models,
+        metrics=sections["metrics"],
+        evidence=evidence,
+        extras=extras,
+    )
+
+
+def draw_split(films: Iterable[Film], seed: int, rule: Mapping[str, Any]) -> Split:
+    """Draw the film split: live action to test, the rest shuffled until it fits."""
+    films = tuple(films)
+    minutes = {film.id: film.duration_s / 60 for film in films}
+    live = [film.id for film in films if film.style == "live_action"]
+    drawn = sorted(set(minutes) - set(live))
+    n_test = rule["drawn_test_films"]
+    n_held = n_test + rule["drawn_validation_films"]
+    least = rule["min_minutes"]
+    rng = random.Random(seed)
+    for _ in range(MAX_DRAWS):
+        order = drawn[:]
+        rng.shuffle(order)
+        test, validation, train = order[:n_test], order[n_test:n_held], order[n_held:]
+        if (
+            sum(minutes[i] for i in train) >= least["train"]
+            and sum(minutes[i] for i in validation) >= least["validation"]
+            and sum(minutes[i] for i in test) >= least["drawn_test"]
+        ):
+            return Split(
+                train=tuple(sorted(train)),
+                validation=tuple(sorted(validation)),
+                test=tuple(sorted(test + live)),
+            )
+    raise DesignError("no draw reaches the minimum minutes")
+
+
+def _split(section: Mapping[str, Any], seed: int, films: tuple[Film, ...]) -> Split:
+    _positive_int(section, "drawn_test_films", "split")
+    _positive_int(section, "drawn_validation_films", "split")
+    least = _mapping(section["min_minutes"], _MIN_MINUTES, "split.min_minutes")
+    for name in _MIN_MINUTES:
+        _positive_int(least, name, "split.min_minutes")
+    listed = Split(
+        train=_names(section, "train", "split"),
+        validation=_names(section, "validation", "split"),
+        test=_names(section, "test", "split"),
+    )
+    if listed != draw_split(films, seed, section):
+        raise DesignError("split: the listed films are not the ones the rule draws")
+    return listed
+
+
+def _mapping(obj: Any, required: frozenset[str], where: str) -> Mapping[str, Any]:
+    if not isinstance(obj, dict):
+        raise DesignError(f"{where} must be a mapping")
+    missing = sorted(required - set(obj))
+    extra = sorted(str(k) for k in set(obj) - required)
+    if missing or extra:
+        raise DesignError(f"{where}: missing fields {missing}, unexpected fields {extra}")
+    return obj
+
+
+def _positive_int(obj: Mapping[str, Any], field: str, where: str) -> int:
+    value = obj[field]
+    if type(value) is not int or value <= 0:
+        raise DesignError(f"{where}.{field} must be a positive integer")
+    return value
+
+
+def _share(obj: Mapping[str, Any], field: str, where: str) -> float:
+    value = obj[field]
+    if type(value) is not float or not 0 < value < 1:
+        raise DesignError(f"{where}.{field} must be a number between 0 and 1")
+    return value
+
+
+def _names(obj: Mapping[str, Any], field: str, where: str) -> tuple[str, ...]:
+    value = obj[field]
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(not isinstance(v, str) or not v for v in value)
+    ):
+        raise DesignError(f"{where}.{field} must be a non-empty list of names")
+    if len(set(value)) != len(value):
+        raise DesignError(f"{where}.{field} repeats a name")
+    return tuple(value)
