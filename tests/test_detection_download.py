@@ -194,6 +194,20 @@ def test_command_downloads_once_and_then_keeps(film, clip, tmp_path, monkeypatch
     assert f"{film.id}: kept" in out
 
 
+def test_repo_manifest_matches_the_film_list():
+    films = load_films(REPO_ROOT / "configs" / "detection_films.yaml").films
+    entries = load_manifest(REPO_ROOT / "configs" / "detection_films_manifest.json")
+    assert set(entries) == {film.id for film in films}
+    for film in films:
+        entry = entries[film.id]
+        assert entry["video_id"] == film.video_id
+        assert len(bytes.fromhex(entry["sha256"])) == 32
+        assert entry["url"].startswith(f"{download_films.SITE}/download/")
+        assert abs(entry["bytes"] / 1e6 - film.approx_mb) <= download_films.SIZE_TOLERANCE_MB
+        check_probe(film, Probe(**{k: entry[k] for k in ("width", "height", "fps", "frames")}))
+    assert len({entry["sha256"] for entry in entries.values()}) == len(entries)
+
+
 def test_readme_credits_every_film():
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for film in load_films(REPO_ROOT / "configs" / "detection_films.yaml").films:
