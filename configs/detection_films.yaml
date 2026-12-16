@@ -1,0 +1,180 @@
+# Source films for video copy detection, fixed before any film was downloaded.
+# The rule was applied once to every title listed on candidate_source; no film
+# was added or dropped for its style.
+selection:
+  candidate_source: https://studio.blender.org/films/
+  checked_on: 2026-12-16
+  # Judgment, not measured. A film must pass all of them:
+  #   1. released by Blender, and an official page states a CC BY license;
+  #   2. a finished short film (a released pilot counts; trailers and tests do not);
+  #   3. downloadable from an official source at min_height or higher.
+  # The project page overrides the label on the video site. A stricter license
+  # shown inside the film itself overrides both.
+  min_height: 720
+  # Below this number of films, other sources would have been added.
+  min_films: 8
+
+# video_id: identifier on https://video.blender.org. height is the best file offered
+# there; widescreen films are lower than 16:9 ones of the same width. approx_mb and
+# duration_s come from the site's metadata and are checked again at download.
+# license_version is null where only the site's "Attribution" label was found.
+# show_in_demo: false where the license does not settle every right needed to show it.
+# Soundtracks can carry other terms, so only the picture is used: audio is dropped.
+films:
+  - id: elephants-dream
+    title: Elephants Dream
+    year: 2006
+    style: animation
+    license_version: "2.5"
+    license_url: https://orange.blender.org/press/
+    attribution: (c) copyright 2006, Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org
+    video_id: cccc3e60-0291-4ecc-aa56-39b2e2c7d0d5
+    height: 720
+    duration_s: 654
+    approx_mb: 117
+    show_in_demo: true
+  - id: big-buck-bunny
+    title: Big Buck Bunny
+    year: 2008
+    style: animation
+    license_version: "3.0"
+    license_url: https://peach.blender.org/about
+    attribution: (c) copyright 2008, Blender Foundation / www.bigbuckbunny.org
+    video_id: 6402b77c-b61f-4a06-96ca-c8420a2becf4
+    height: 1080
+    duration_s: 634
+    approx_mb: 276
+    show_in_demo: true
+  - id: sintel
+    title: Sintel
+    year: 2010
+    style: animation
+    license_version: "3.0"
+    license_url: https://durian.blender.org/sharing/
+    attribution: © copyright Blender Foundation | durian.blender.org
+    video_id: 0eb052d0-fd51-43e6-aa33-ecdbf77a5d40
+    height: 818
+    duration_s: 888
+    approx_mb: 239
+    show_in_demo: true
+  # Live action: the actors keep their portrait rights, which the license does not cover.
+  - id: tears-of-steel
+    title: Tears of Steel
+    year: 2012
+    style: live_action
+    license_version: "3.0"
+    license_url: https://mango.blender.org/sharing/
+    attribution: (CC) Blender Foundation | mango.blender.org
+    video_id: 8533ea43-4271-4a57-9694-e9d0b35e1aa1
+    height: 800
+    duration_s: 734
+    approx_mb: 248
+    show_in_demo: false
+  - id: cosmos-laundromat
+    title: "Cosmos Laundromat: First Cycle"
+    year: 2015
+    style: animation
+    license_version: null
+    license_url: https://video.blender.org/videos/watch/f507dfdc-e73e-45a4-9778-d758cbe1ce96
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: f507dfdc-e73e-45a4-9778-d758cbe1ce96
+    height: 804
+    duration_s: 730
+    approx_mb: 230
+    show_in_demo: true
+  - id: glass-half
+    title: Glass Half
+    year: 2015
+    style: animation
+    license_version: "3.0"
+    license_url: https://studio.blender.org/films/glass-half/pages/licensing
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: 64222c8a-c4c7-4b3b-9850-7fb2078edcf6
+    height: 1080
+    duration_s: 193
+    approx_mb: 42
+    show_in_demo: true
+  - id: caminandes-llamigos
+    title: "Caminandes: Llamigos"
+    year: 2016
+    style: animation
+    license_version: null
+    license_url: https://video.blender.org/videos/watch/23f3ef79-15dc-44c5-aa45-cf92e78a4509
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: 23f3ef79-15dc-44c5-aa45-cf92e78a4509
+    height: 1080
+    duration_s: 150
+    approx_mb: 51
+    show_in_demo: true
+  - id: the-daily-dweebs
+    title: The Daily Dweebs
+    year: 2017
+    style: animation
+    license_version: null
+    license_url: https://video.blender.org/videos/watch/7b2eff2a-35f2-4403-9d88-d0dd6e4b5ba1
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: 7b2eff2a-35f2-4403-9d88-d0dd6e4b5ba1
+    height: 1080
+    duration_s: 60
+    approx_mb: 13
+    show_in_demo: true
+  - id: spring
+    title: Spring
+    year: 2019
+    style: animation
+    license_version: "4.0"
+    license_url: https://studio.blender.org/films/spring/pages/about/
+    attribution: © Blender Foundation | cloud.blender.org/spring
+    video_id: 3d95fb3d-c866-42c8-9db1-fe82f48ccb95
+    height: 804
+    duration_s: 464
+    approx_mb: 110
+    show_in_demo: true
+  - id: coffee-run
+    title: Coffee Run
+    year: 2020
+    style: animation
+    license_version: "4.0"
+    license_url: https://studio.blender.org/films/coffee-run/pages/licensing
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: ff8fe61b-026f-4f07-b66b-2a790d6f6ab1
+    height: 804
+    duration_s: 184
+    approx_mb: 43
+    show_in_demo: true
+  - id: sprite-fright
+    title: Sprite Fright
+    year: 2021
+    style: animation
+    license_version: "1.0"
+    license_url: https://studio.blender.org/projects/sprite-fright/pages/about/
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: a69d68a5-a0e0-4a80-9d66-49f093c97aaf
+    height: 804
+    duration_s: 630
+    approx_mb: 111
+    show_in_demo: true
+  - id: wing-it
+    title: Wing It!
+    year: 2023
+    style: animation
+    license_version: "4.0"
+    license_url: https://studio.blender.org/projects/wing-it/pages/licensing/
+    attribution: (CC) Blender Foundation | studio.blender.org
+    video_id: bd0084a5-1d26-4816-ab5e-1bad9e2fb990
+    height: 1080
+    duration_s: 238
+    approx_mb: 226
+    show_in_demo: true
+
+excluded:
+  - title: "Caminandes: Gran Dillama"
+    reason: no official CC BY statement found
+  - title: Agent 327
+    reason: released under CC BY-ND, which does not allow modified versions
+  - title: Hero
+    reason: best official file found is 536 lines high
+  - title: Charge
+    reason: no license statement found for this film, only a general one for the site
+  - title: Singularity
+    reason: download is disabled on the video site and no other free official file was confirmed
