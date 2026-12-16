@@ -290,6 +290,21 @@ final_evaluation:
   # Owner-group and reporter names stay out of public text until a wording check.
   public_names: "after_wording_check"
 
+posthoc:
+  # Post-hoc analyses, declared after the single test run and before any of their figures was
+  # computed. They read the saved test scores, change no model, threshold or input, and do not
+  # replace the pre-registered test results. The per-group test figures showed that one owner
+  # group holds most of the test positives with a label rate near one.
+  # H1: the headline test figures without that owner group.
+  without_group: "okko"
+  # H2: each owner group's training label rate as a score (groups without training rows get
+  # the training rate of all rows), compared with the chosen model overall and without that
+  # group, with the design's domain-level bootstrap.
+  group_rate_source: "training_split"
+  # H3: per-group lift, the test PR-AUC divided by the test label rate, for the owner groups
+  # in the per-group test figures, summarised weighted by test rows.
+  lift: "pr_auc_over_label_rate"
+
 explanation:
   # SHAP values of the chosen gradient-boosted trees, fixed before any SHAP value was
   # computed. They describe what the model learned, not why Google decided; they change no
@@ -352,3 +367,5 @@ explanation:
 # computed.
 # 2026-12-14: added final_evaluation after the SHAP explanation and before the test set was
 # read; it details checks and business_metric for the single test run.
+# 2026-12-16: added posthoc after the single test run and before any post-hoc figure was
+# computed.

@@ -54,6 +54,8 @@ FINAL_UNSEEN = frozenset({"first_appearance_on_or_after_test_start"})
 FINAL_STABILITY_ROWS = frozenset({"stored_sample_subset"})
 FINAL_SOURCE_RULES = frozenset({"only_listed_sources"})
 FINAL_PUBLIC_NAMES = frozenset({"after_wording_check"})
+POSTHOC_GROUP_RATE_SOURCES = frozenset({"training_split"})
+POSTHOC_LIFTS = frozenset({"pr_auc_over_label_rate"})
 PRIMARY_METRICS = frozenset({"pr_auc"})
 OTHER_METRICS = frozenset({"recall_at_precision", "brier"})
 INPUTS = frozenset(
@@ -107,6 +109,7 @@ _TOP = frozenset(
         "leakage_audit",
         "explanation",
         "final_evaluation",
+        "posthoc",
     }
 )
 _PERIODS = ("train", "validation", "test")
@@ -170,6 +173,15 @@ class LeakageAuditDesign:
     ablation: str
     ablation_targets: str
     on_failure: str
+
+
+@dataclass(frozen=True)
+class PosthocDesign:
+    """Post-hoc analyses of the saved test scores, declared before any figure is computed."""
+
+    without_group: str
+    group_rate_source: str
+    lift: str
 
 
 @dataclass(frozen=True)
@@ -267,6 +279,7 @@ class Preregistration:
     leakage_audit: LeakageAuditDesign
     explanation: ExplanationDesign
     final_evaluation: FinalEvaluationDesign
+    posthoc: PosthocDesign
 
     def require_train_requests(self) -> int:
         """Return the training size, or stop if it has not been fixed yet."""
@@ -429,6 +442,7 @@ def parse_preregistration(data: Any) -> Preregistration:
     leakage_audit = _leakage_audit(top["leakage_audit"], frozenset(inputs))
     explanation = _explanation(top["explanation"])
     final_evaluation = _final_evaluation(top["final_evaluation"], frozenset(inputs))
+    posthoc = _posthoc(top["posthoc"])
 
     met = _mapping(
         top["metrics"],
@@ -538,6 +552,17 @@ def parse_preregistration(data: Any) -> Preregistration:
         leakage_audit=leakage_audit,
         explanation=explanation,
         final_evaluation=final_evaluation,
+        posthoc=posthoc,
+    )
+
+
+def _posthoc(obj: Any) -> PosthocDesign:
+    where = "posthoc"
+    ph = _mapping(obj, {"without_group", "group_rate_source", "lift"}, where)
+    return PosthocDesign(
+        without_group=_text(ph, "without_group", where),
+        group_rate_source=_choice(ph, "group_rate_source", where, POSTHOC_GROUP_RATE_SOURCES),
+        lift=_choice(ph, "lift", where, POSTHOC_LIFTS),
     )
 
 

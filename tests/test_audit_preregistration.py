@@ -99,6 +99,12 @@ def test_repo_design_file_is_valid():
         "only_listed_sources",
         "after_wording_check",
     )
+    ph = p.posthoc
+    assert (ph.without_group, ph.group_rate_source, ph.lift) == (
+        "okko",
+        "training_split",
+        "pr_auc_over_label_rate",
+    )
 
 
 def test_empty_training_size_stops_training(raw):
@@ -231,6 +237,12 @@ def test_filled_training_size_is_returned(raw):
         (["final_evaluation", "source_subset_rule"], "any", "is not one of"),
         (["final_evaluation", "public_names"], "now", "is not one of"),
         (["final_evaluation", "extra"], 1, "unexpected fields"),
+        (["posthoc"], _DROP, "missing fields"),
+        (["posthoc", "without_group"], "", "non-empty string"),
+        (["posthoc", "without_group"], 3, "non-empty string"),
+        (["posthoc", "group_rate_source"], "test_split", "is not one of"),
+        (["posthoc", "lift"], "difference", "is not one of"),
+        (["posthoc", "extra"], 1, "unexpected fields"),
     ],
 )
 def test_schema_violations_are_rejected(raw, path, value, message):
