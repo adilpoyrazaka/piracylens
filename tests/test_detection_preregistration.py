@@ -1,6 +1,7 @@
 """Tests for the copy detection design file and its loader."""
 
 import dataclasses
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,38 @@ def test_invalid_outside_test_rules_are_rejected(field, value, message):
     data["extras"]["outside_settings"][field] = value
     with pytest.raises(DesignError, match=message):
         parse_design(data, FILMS)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("input_size", 0, "positive integer"),
+        ("pca_components", 25.6, "positive integer"),
+        ("picture", "center_crop", "picture must be"),
+        ("output", "classes", "output must be"),
+        ("vector_length", 1, "vector_length must be"),
+        ("pca_whitening", 0, "pca_whitening must be"),
+        ("pca_fitted_on", "all_frames", "pca_fitted_on must be"),
+        ("frozen_network", "EfficientNetB0", "frozen_network must be"),
+        ("weights_md5", {"ResNet50": "0" * 32}, "missing fields"),
+        ("weights_md5", {"ResNet50": "0" * 32, "EfficientNetB0": "0" * 31}, "must be an MD5"),
+        ("versions", {"tensorflow": "2.21.0"}, "missing fields"),
+        ("versions", {"tensorflow": 2.21, "keras": "3.15.1"}, "full version"),
+        ("versions", {"tensorflow": "2.21", "keras": "3.15.1"}, "full version"),
+        ("extra", 1, "unexpected fields"),
+    ],
+)
+def test_invalid_network_rules_are_rejected(field, value, message):
+    data = _raw()
+    data["models"]["networks"][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+def test_installed_versions_are_the_ones_of_the_design():
+    versions = load_design(DESIGN, FILMS).models["networks"]["versions"]
+    assert version("tensorflow-cpu") == versions["tensorflow"]
+    assert version("keras") == versions["keras"]
 
 
 @pytest.mark.parametrize(

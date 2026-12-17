@@ -15,6 +15,9 @@ dependencies = [
     "xgboost-cpu>=3.4",
     # Video reading; the headless build needs no display libraries.
     "opencv-python-headless>=5.1",
+    # Networks (CPU build; a GPU is only used for training, outside this environment).
+    "tensorflow-cpu==2.21.0",
+    "keras==3.15.1",
 ]
 
 [project.optional-dependencies]

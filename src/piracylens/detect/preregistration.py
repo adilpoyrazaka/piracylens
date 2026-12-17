@@ -47,6 +47,17 @@ STEP_SLOTS: Mapping[str, tuple[str, ...]] = {
     ),
 }
 
+# Choices the code of the networks relies on.
+_NETWORKS_FIXED: Mapping[str, Any] = {
+    "picture": "whole_frame_to_square",
+    "output": "averaged_last_features",
+    "vector_length": "one",
+    "pca_whitening": False,
+    "pca_fitted_on": "training_catalogue_frames",
+    "frozen_network": "best_on_validation_without_pca",
+}
+_NETWORKS = frozenset({"input_size", "pca_components", "weights_md5", "versions", *_NETWORKS_FIXED})
+
 # The outside test whose rules are written down, and the choices its code relies on.
 OUTSIDE_TEST = "vsc22"
 _OUTSIDE_FIXED: Mapping[str, Any] = {
@@ -106,6 +117,7 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
             "unfrozen_blocks",
             "loss",
             "with_and_without_pca",
+            "networks",
             "training",
         }
     ),
@@ -254,6 +266,7 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
         or any(type(b) is not int or b < 1 for b in blocks)
     ):
         raise DesignError("models.unfrozen_blocks must list positive integers")
+    _networks(models)
 
     extras = sections["extras"]
     _positive_int(extras, "grad_cam_clips", "extras")
@@ -328,6 +341,22 @@ def _distortion(name: str, values: Any) -> None:
         raise DesignError(f"{where}.background must be 'color_gradient'")
 
 
+def _networks(models: Mapping[str, Any]) -> None:
+    where = "models.networks"
+    rules = _mapping(models["networks"], _NETWORKS, where)
+    _fixed(rules, _NETWORKS_FIXED, where)
+    for field in ("input_size", "pca_components"):
+        _positive_int(rules, field, where)
+    hashes = _mapping(rules["weights_md5"], frozenset(models["backbones"]), f"{where}.weights_md5")
+    for name, digest in hashes.items():
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{32}", digest):
+            raise DesignError(f"{where}.weights_md5.{name} must be an MD5 in lower case")
+    versions = _mapping(rules["versions"], frozenset({"tensorflow", "keras"}), f"{where}.versions")
+    for name, version in versions.items():
+        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise DesignError(f"{where}.versions.{name} must be a full version")
+
+
 def _outside_test(extras: Mapping[str, Any], clip_seconds: int, baselines: list[str]) -> None:
     where = "extras.outside_settings"
     if extras["outside_test"] is None and extras["outside_settings"] is None:
@@ -335,9 +364,7 @@ def _outside_test(extras: Mapping[str, Any], clip_seconds: int, baselines: list[
     if extras["outside_test"] != OUTSIDE_TEST or extras["outside_settings"] is None:
         raise DesignError(f"{where} must be filled together with outside_test: {OUTSIDE_TEST}")
     rules = _mapping(extras["outside_settings"], _OUTSIDE, where)
-    for field, expected in _OUTSIDE_FIXED.items():
-        if type(rules[field]) is not type(expected) or rules[field] != expected:
-            raise DesignError(f"{where}.{field} must be {expected!r}")
+    _fixed(rules, _OUTSIDE_FIXED, where)
     for field in ("min_copied_part_s", "catalogue_frames", "download_attempts"):
         _positive_int(rules, field, where)
     margin = _share(rules, "edge_margin_s", where)
@@ -364,6 +391,12 @@ def _split(section: Mapping[str, Any], seed: int, films: tuple[Film, ...]) -> Sp
     if listed != draw_split(films, seed, section):
         raise DesignError("split: the listed films are not the ones the rule draws")
     return listed
+
+
+def _fixed(obj: Mapping[str, Any], expected: Mapping[str, Any], where: str) -> None:
+    for field, value in expected.items():
+        if type(obj[field]) is not type(value) or obj[field] != value:
+            raise DesignError(f"{where}.{field} must be {value!r}")
 
 
 def _mapping(obj: Any, required: frozenset[str], where: str) -> Mapping[str, Any]:

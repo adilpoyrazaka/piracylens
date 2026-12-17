@@ -98,7 +98,6 @@ distortions:
 
 # The backbone and the number of unfrozen blocks are chosen by the main metric
 # on validation. Ties go to fewer unfrozen blocks, then to the first backbone.
-# PCA is fitted on training frames only.
 models:
   baselines: [phash, frozen_cnn]
   # The common 64-bit perceptual hash: the picture in grey at input_size squared,
@@ -109,6 +108,36 @@ models:
   unfrozen_blocks: [1, 2]
   loss: triplet
   with_and_without_pca: true
+  # These rules hold for the frozen and the fine-tuned networks alike, so that a
+  # difference between them comes from the training.
+  networks:
+    # The whole frame is shrunk to a square of input_size pixels by area averaging,
+    # as for the perceptual hash; nothing is cut off. Colours are then prepared as
+    # each backbone expects them.
+    input_size: 224
+    picture: whole_frame_to_square
+    # The last picture features, averaged over the frame, without the layer that
+    # names ImageNet classes. Every vector is scaled to length one.
+    output: averaged_last_features
+    vector_length: one
+    # Fitted on the undistorted catalogue frames of the training films, without
+    # whitening; the shortened vectors are scaled to length one again. Each network
+    # has one threshold with PCA and one without.
+    pca_components: 256
+    pca_whitening: false
+    pca_fitted_on: training_catalogue_frames
+    # Both backbones are scored frozen on validation. The one with the higher main
+    # metric without PCA is the frozen network of every comparison on test films
+    # and in the outside test; a tie goes to the first backbone. If the chosen
+    # fine-tuned network has the other backbone, its own frozen version is
+    # reported as well.
+    frozen_network: best_on_validation_without_pca
+    # ImageNet weights without the class layer, as published with Keras.
+    weights_md5:
+      EfficientNetB0: 50bc09e76180e00e4465e1a485ddc09d
+      ResNet50: 4d473c1dd8becc155b73f8504c6f6626
+    # Training on a GPU elsewhere must use the same versions.
+    versions: {tensorflow: 2.21.0, keras: 3.15.1}
   training: null
 
 # The catalogue holds the undistorted frames of all films. A clip's score for a
@@ -135,11 +164,12 @@ metrics:
   threshold_from: all_validation_types_together
 
 # Neighbouring clips look alike, so whole blocks of time are resampled, within
-# each film; a clip belongs to the block in which it starts. The fine-tuned network counts as better than the frozen one only if
-# the whole interval of the difference in the main metric on test, both without
-# PCA, lies above zero. The test set is read once; results are also given per
-# film and separately for the live-action film. Validation results get the same
-# intervals. Until the single reading only validation clips are scored; the
+# each film; a clip belongs to the block in which it starts. The fine-tuned
+# network counts as better than the frozen one (models.networks.frozen_network)
+# only if the whole interval of the difference in the main metric on test, both
+# without PCA, lies above zero. The test set is read once; results are also given
+# per film and separately for the live-action film. Validation results get the
+# same intervals. Until the single reading only validation clips are scored; the
 # catalogue holds the undistorted frames of every film throughout.
 evidence:
   bootstrap_resamples: 1000
@@ -227,3 +257,8 @@ change_log:
       had been scored on validation; no network had been run. Of the outside set
       only the ground truth, the video descriptions and some file sizes had been
       looked at; no video had been downloaded.
+  - date: 2026-12-17
+    change: >-
+      models.networks added: input, output, PCA, weights and versions of the
+      networks, and which frozen network the fine-tuned one is compared with. The
+      perceptual hash had been scored on validation; no network had been run.

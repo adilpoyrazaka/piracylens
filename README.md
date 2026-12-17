@@ -11,6 +11,7 @@ Machine learning prototype for four anti-piracy tasks: detecting modified video 
 - Linux or WSL2, Python 3.12.9
 - Disk: about 105 GB free on the Linux filesystem during conversion (about 90 GB of extracted CSVs plus about 14 GB of Parquet). The CSVs can be deleted after a successful conversion.
 - Memory: the DuckDB steps are configured for 16 threads and a 14 GB memory limit.
+- The Python environment takes about 2 GB, most of it TensorFlow (CPU build).
 
 ## Setup
 
