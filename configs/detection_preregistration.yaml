@@ -27,6 +27,18 @@ sampling:
   clip_seconds: 10
   min_luma_std: 8
   cuts_file: configs/detection_cuts.yaml
+  # The catalogue takes the frame at every whole second that is not cut. Clips
+  # follow one another without overlap, start afresh after each cut, never cross
+  # one and leave out the last second before it. All frames of a clip are taken
+  # later than the catalogue's instants by one shift, drawn evenly between zero and
+  # clip_shift_s from the seed and shared by all distortion types: copies in the
+  # wild are not aligned with a catalogue.
+  clip_shift_s: 1
+  # Flat frames are judged on the undistorted picture and dropped from the
+  # catalogue and from clips; a clip with fewer frames left than this is dropped.
+  min_clip_frames: 5
+  # Frames are stored at their original size.
+  jpeg_quality: 95
 
 # The test-only types are used neither in training nor on validation, so they
 # cannot influence the choice of a model or a threshold. Every evaluated clip
@@ -113,7 +125,7 @@ metrics:
   false_alarm_rate: 0.05
 
 # Neighbouring clips look alike, so whole blocks of time are resampled, within
-# each film. The fine-tuned network counts as better than the frozen one only if
+# each film; a clip belongs to the block in which it starts. The fine-tuned network counts as better than the frozen one only if
 # the whole interval of the difference in the main metric on test, both without
 # PCA, lies above zero. The test set is read once; results are also given per
 # film and separately for the live-action film.
@@ -140,3 +152,9 @@ change_log:
     change: >-
       distortions.settings filled with the strength of every type. No frame had
       been extracted for the study and no model had been run.
+  - date: 2026-12-17
+    change: >-
+      Frame selection made exact: shift of the clips against the catalogue, clip
+      layout around cuts, fewest frames per clip, storage format, and the time
+      block of a clip. No frame had been extracted for the study and no model had
+      been run.

@@ -95,7 +95,11 @@ def test_step_is_refused_while_its_slot_is_empty(section, slot, steps):
 @pytest.mark.parametrize(
     ("section", "field", "value", "message"),
     [
-        ("sampling", "frames_per_second", 0, "positive integer"),
+        ("sampling", "frames_per_second", 2, "frames_per_second must be 1"),
+        ("sampling", "clip_shift_s", 0, "clip_shift_s must be 1"),
+        ("sampling", "min_clip_frames", 11, "more than a clip holds"),
+        ("sampling", "jpeg_quality", 101, "at most 100"),
+        ("sampling", "min_luma_std", 0, "positive integer"),
         ("sampling", "clip_seconds", 7, "whole number of clips"),
         ("sampling", "extra", 1, "unexpected fields"),
         ("distortions", "test_only", ["mirror", "crop"], "both trained and held out"),

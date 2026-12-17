@@ -24,6 +24,8 @@ MAX_DRAWS = 10_000
 
 # Choices the later code relies on; changing one means changing the study.
 FIXED: Mapping[str, Any] = {
+    "sampling.frames_per_second": 1,
+    "sampling.clip_shift_s": 1,
     "models.loss": "triplet",
     "models.with_and_without_pca": True,
     "metrics.main": "mean_average_precision",
@@ -53,7 +55,17 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
             "test",
         }
     ),
-    "sampling": frozenset({"frames_per_second", "clip_seconds", "min_luma_std", "cuts_file"}),
+    "sampling": frozenset(
+        {
+            "frames_per_second",
+            "clip_seconds",
+            "min_luma_std",
+            "cuts_file",
+            "clip_shift_s",
+            "min_clip_frames",
+            "jpeg_quality",
+        }
+    ),
     "distortions": frozenset({"training", "test_only", "settings"}),
     "models": frozenset(
         {"baselines", "backbones", "unfrozen_blocks", "loss", "with_and_without_pca", "training"}
@@ -155,8 +167,12 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
             raise DesignError(f"{name} must be {expected!r}")
 
     sampling, evidence = sections["sampling"], sections["evidence"]
-    for name in ("frames_per_second", "clip_seconds", "min_luma_std"):
+    for name in ("clip_seconds", "min_luma_std", "min_clip_frames", "jpeg_quality"):
         _positive_int(sampling, name, "sampling")
+    if sampling["min_clip_frames"] > sampling["clip_seconds"]:
+        raise DesignError("sampling.min_clip_frames is more than a clip holds")
+    if sampling["jpeg_quality"] > 100:
+        raise DesignError("sampling.jpeg_quality must be at most 100")
     for name in ("bootstrap_resamples", "block_seconds", "test_reads"):
         _positive_int(evidence, name, "evidence")
     if evidence["block_seconds"] % sampling["clip_seconds"]:
