@@ -9,6 +9,7 @@ from piracylens.detect.evaluate import (
     copy_and_other_scores,
     false_alarm_threshold,
     film_scores,
+    gain_interval,
     intervals,
     report,
     resampled_rows,
@@ -117,3 +118,19 @@ def test_report_splits_by_film_and_keeps_the_reference_out_of_the_mean():
     assert {film: r["clips"] for film, r in result["per_film"].items()} == {"a": 5, "b": 3}
     alone = all_metrics({n: s[5:] for n, s in scores.items()}, table.own_film[5:], 0.7)
     assert result["per_film"]["b"]["x"] == alone["x"]
+
+
+def test_gain_is_paired_on_the_same_clips():
+    clips = [(film, 10 * i) for film in ("a", "b") for i in range(30)]
+    table = ClipTable.build(["a", "b", "c"], clips)
+    good = _random_scores(np.random.default_rng(4), table)
+    same = gain_interval(good, good, table, EVIDENCE, 3)
+    assert same == {"value": 0, "interval": [0, 0]}
+    weak = {name: np.random.default_rng(5).uniform(size=s.shape) for name, s in good.items()}
+    better = gain_interval(good, weak, table, EVIDENCE, 3)
+    point = [all_metrics(s, table.own_film, 0.5)["mean"]["average_precision"] for s in (good, weak)]
+    assert better["value"] == pytest.approx(point[0] - point[1])
+    low, high = better["interval"]
+    assert 0 < low < better["value"] < high
+    with pytest.raises(ValueError, match="different distortion types"):
+        gain_interval(good, {"x": good["x"]}, table, EVIDENCE, 3)

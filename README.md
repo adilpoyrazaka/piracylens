@@ -234,6 +234,13 @@ python -m piracylens.detect.perceptual_hash
 
 Evaluates the simplest baseline, a 64-bit perceptual hash, on the validation clips. Every clip is distorted once per training type, with a strength drawn from the ranges in the design file, and scored against the catalogue with its own film (a copy) and without it (not a copy). Writes `data/interim/detection/phash_validation.json`: average precision, ROC-AUC, precision at 1 and the share of copies found at the 5% false alarm threshold, per type, per film and on average, with intervals from resampled one-minute blocks, plus the same figures for undistorted clips as a reference; `phash_validation.npz` holds the clip scores. No test clip is read. `--dry-run` times one clip and prints no score.
 
+```bash
+python -m piracylens.detect.frozen_cnn --dry-run
+python -m piracylens.detect.frozen_cnn
+```
+
+Evaluates both backbones of the design file, EfficientNetB0 and ResNet50, with their ImageNet weights and no training, on the same distorted clips and with the same scoring as the perceptual hash. Whole frames are shrunk to 224×224 pixels, the averaged last features are compared by cosine similarity, and every figure is given with and without a PCA to 256 numbers that is fitted on catalogue frames of the training films only. Keras downloads the weights on first use (about 110 MB); the command stops if a weight file does not have the hash of the design file or if TensorFlow or Keras has another version. It needs the stored scores of the perceptual hash and also reports the gain in mean average precision over it, with an interval from the same resampled blocks. Writes `frozen_<backbone>_<with or without PCA>_validation.json` and `.npz` to `data/interim/detection/`, and `frozen_cnn_validation.json` with the backbone that is the frozen network in later comparisons. No test clip is read. `--dry-run` checks the weights, estimates the run time and prints no score.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |

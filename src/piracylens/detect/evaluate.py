@@ -125,6 +125,38 @@ def intervals(
     return result
 
 
+def gain_interval(
+    first: Mapping[str, np.ndarray],
+    second: Mapping[str, np.ndarray],
+    table: ClipTable,
+    evidence: Mapping[str, Any],
+    seed: int,
+) -> dict[str, Any]:
+    """Return how much higher the mean average precision of first is, with its interval.
+
+    Both models are scored on the same resampled clips, the ones of intervals().
+    """
+
+    def gain(rows: np.ndarray) -> float:
+        own = table.own_film[rows]
+        means = [
+            all_metrics({n: s[rows] for n, s in scores.items()}, own, 0.0)["mean"]
+            for scores in (first, second)
+        ]
+        return means[0]["average_precision"] - means[1]["average_precision"]
+
+    if set(first) != set(second):
+        raise ValueError("the two models were scored on different distortion types")
+    rng = np.random.default_rng(seed)
+    draws = [
+        gain(resampled_rows(table, evidence["block_seconds"], rng))
+        for _ in range(evidence["bootstrap_resamples"])
+    ]
+    tail = (1 - evidence["confidence"]) / 2
+    low, high = np.quantile(draws, [tail, 1 - tail])
+    return {"value": gain(np.arange(len(table.starts))), "interval": [float(low), float(high)]}
+
+
 def report(
     scores: Mapping[str, np.ndarray],
     reference: np.ndarray,

@@ -12,11 +12,9 @@ Usage (from the repo root):
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import sys
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -24,28 +22,27 @@ from typing import Any
 import cv2
 import numpy as np
 
-from piracylens.detect.distort import distort, draw_params
 from piracylens.detect.download_films import FILMS, MANIFEST, load_manifest
-from piracylens.detect.evaluate import (
-    ClipTable,
-    copy_and_other_scores,
-    false_alarm_threshold,
-    film_scores,
-    report,
-)
+from piracylens.detect.evaluate import ClipTable, film_scores
 from piracylens.detect.extract_frames import OUT_DIR as FRAMES
-from piracylens.detect.extract_frames import catalogue_path, clip_path
+from piracylens.detect.extract_frames import catalogue_path
 from piracylens.detect.films import load_films
-from piracylens.detect.preregistration import DESIGN, Design, load_design
+from piracylens.detect.preregistration import DESIGN, load_design
+from piracylens.detect.validation import (
+    UNDISTORTED,
+    EvaluationError,
+    clip_versions,
+    load_index,
+    print_result,
+    read_image,
+    save_json,
+    save_scores,
+    summarize,
+)
 
 OUT_DIR = Path("data/interim/detection")
 NAME = "phash_validation"
-UNDISTORTED = "undistorted"
 WORKERS = 8
-
-
-class EvaluationError(RuntimeError):
-    """Raised when the extracted frames do not belong to the design."""
 
 
 def perceptual_hash(image: np.ndarray, input_size: int, hash_size: int) -> np.ndarray:
@@ -60,44 +57,6 @@ def equal_bits(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """Return the share of equal bits for every row of first with every row of second."""
     a, b = first.astype(np.float32) * 2 - 1, second.astype(np.float32) * 2 - 1
     return (a @ b.T + a.shape[1]) / (2 * a.shape[1])
-
-
-def load_index(folder: Path, design: Design, manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """Read the frame index and make sure it was made from this design and these films."""
-    path = folder / "index.json"
-    if not path.exists():
-        raise EvaluationError(f"{path} is missing; extract the frames first")
-    index = json.loads(path.read_text(encoding="utf-8"))
-    if index["seed"] != design.seed or index["sampling"] != dict(design.sampling):
-        raise EvaluationError("the frames were extracted under other sampling rules")
-    films = index["films"]
-    if {film_id: f["sha256"] for film_id, f in films.items()} != {
-        film_id: entry["sha256"] for film_id, entry in manifest.items()
-    }:
-        raise EvaluationError("the frames were extracted from other film files")
-    return films
-
-
-def read_image(path: Path) -> np.ndarray:
-    """Read one stored frame."""
-    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if image is None:
-        raise EvaluationError(f"{path} is missing or cannot be read")
-    return image
-
-
-def clip_versions(
-    film_id: str, clip: Mapping[str, Any], types: Sequence[str], design: Design, folder: Path
-) -> Iterator[tuple[str, list[np.ndarray]]]:
-    """Yield a clip's frames undistorted, then once per type, one strength for the clip."""
-    start = clip["start"]
-    frames = [read_image(clip_path(folder, film_id, start, s)) for s in clip["seconds"]]
-    yield UNDISTORTED, frames
-    for name in types:
-        params = draw_params(
-            name, design.distortions["settings"][name], design.seed, film_id, start
-        )
-        yield name, [distort(name, frame, params) for frame in frames]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -164,60 +123,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"STOP: {error}", file=sys.stderr)
         return 1
 
-    reference = scores.pop(UNDISTORTED)
     table = ClipTable.build(film_ids, [(film_id, clip["start"]) for film_id, clip in clips])
-    non_copies = np.concatenate(
-        [copy_and_other_scores(s, table.own_film)[1] for s in scores.values()]
-    )
-    threshold = false_alarm_threshold(non_copies, design.metrics["false_alarm_rate"])
-    result = {
-        "model": "phash",
-        "set": "validation",
-        "non_copies": int(non_copies.size),
-        "non_copies_flagged": int((non_copies >= threshold).sum()),
-        "search_ms_per_clip": per_clip_ms,
-        **report(scores, reference, table, threshold, design.evidence, design.seed),
-    }
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    temp = OUT_DIR / f"{NAME}.tmp.npz"
-    np.savez_compressed(
-        temp,
-        film_ids=np.array(film_ids),
-        film_of_clip=np.array(table.film_of_clip),
-        starts=table.starts,
-        **{UNDISTORTED: reference},
-        **scores,
-    )
-    os.replace(temp, OUT_DIR / f"{NAME}.npz")
-    temp_json = OUT_DIR / f"{NAME}.json.tmp"
-    temp_json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp_json, OUT_DIR / f"{NAME}.json")
-    _print(result)
+    result = summarize("phash", scores, table, per_clip_ms, design)
+    save_scores(OUT_DIR / f"{NAME}.npz", scores, table)
+    save_json(OUT_DIR / f"{NAME}.json", result)
+    print_result(result)
     print(f"written {OUT_DIR / NAME}.json and .npz, {time.perf_counter() - begin:.0f} s in total")
     return 0
-
-
-def _print(result: Mapping[str, Any]) -> None:
-    print(
-        f"threshold {result['threshold']:.4f}: {result['non_copies_flagged']} of "
-        f"{result['non_copies']} non-copies flagged; search {result['search_ms_per_clip']:.1f} ms"
-    )
-    header = f"{'':22}{'AP':>7}{'ROC-AUC':>9}{'P@1':>7}{'found':>7}{'alarms':>8}"
-    print(header)
-
-    def line(label: str, m: Mapping[str, float]) -> None:
-        print(
-            f"{label:22}{m['average_precision']:7.3f}{m['roc_auc']:9.3f}"
-            f"{m['precision_at_1']:7.3f}{m['copies_found']:7.3f}{m['false_alarms']:8.3f}"
-        )
-
-    line("undistorted (ref.)", result["undistorted"])
-    for name, metrics in result["per_type"].items():
-        line(name, metrics)
-    for field, (low, high) in result["intervals"]["mean"].items():
-        print(f"mean {field}: interval {low:.3f} to {high:.3f}")
-    for film_id, metrics in result["per_film"].items():
-        line(f"{film_id} ({metrics['clips']})", metrics["mean"])
 
 
 if __name__ == "__main__":
