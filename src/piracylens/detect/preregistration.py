@@ -30,6 +30,7 @@ FIXED: Mapping[str, Any] = {
     "models.with_and_without_pca": True,
     "metrics.main": "mean_average_precision",
     "metrics.business": "copies_found_at_false_alarm_rate",
+    "metrics.threshold_from": "all_validation_types_together",
 }
 
 # Slots that must be filled before a step may start.
@@ -68,9 +69,17 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
     ),
     "distortions": frozenset({"training", "test_only", "settings"}),
     "models": frozenset(
-        {"baselines", "backbones", "unfrozen_blocks", "loss", "with_and_without_pca", "training"}
+        {
+            "baselines",
+            "perceptual_hash",
+            "backbones",
+            "unfrozen_blocks",
+            "loss",
+            "with_and_without_pca",
+            "training",
+        }
     ),
-    "metrics": frozenset({"main", "others", "business", "false_alarm_rate"}),
+    "metrics": frozenset({"main", "others", "business", "false_alarm_rate", "threshold_from"}),
     "evidence": frozenset({"bootstrap_resamples", "block_seconds", "confidence", "test_reads"}),
     "extras": frozenset({"grad_cam_clips", "outside_test_options", "outside_test"}),
 }
@@ -199,6 +208,13 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
     models = sections["models"]
     _names(models, "baselines", "models")
     _names(models, "backbones", "models")
+    hashing = _mapping(
+        models["perceptual_hash"], frozenset({"input_size", "hash_size"}), "models.perceptual_hash"
+    )
+    if _positive_int(hashing, "hash_size", "models.perceptual_hash") > _positive_int(
+        hashing, "input_size", "models.perceptual_hash"
+    ):
+        raise DesignError("models.perceptual_hash.hash_size is larger than its input")
     blocks = models["unfrozen_blocks"]
     if (
         not isinstance(blocks, list)

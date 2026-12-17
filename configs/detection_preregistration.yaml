@@ -101,6 +101,10 @@ distortions:
 # PCA is fitted on training frames only.
 models:
   baselines: [phash, frozen_cnn]
+  # The common 64-bit perceptual hash: the picture in grey at input_size squared,
+  # a cosine transform, its lowest hash_size squared frequencies, and one bit for
+  # each that lies above their median.
+  perceptual_hash: {input_size: 32, hash_size: 8}
   backbones: [EfficientNetB0, ResNet50]
   unfrozen_blocks: [1, 2]
   loss: triplet
@@ -117,18 +121,26 @@ models:
 # weights over all types; also reported for the training and the test-only types.
 # precision_at_1: the share of copies whose highest-scoring film is the right one.
 # The business metric is the share of copies found at the threshold that gives
-# the false alarm rate on validation, set for each model separately.
+# the false alarm rate on validation, set for each model separately. That
+# threshold is the lowest value at which no more than this share of the
+# non-copies is flagged, over the clips of all validation types together, since
+# nobody knows in practice which distortion was used.
+# Clips without any distortion, only shifted in time, are scored as a reference
+# and enter no average and no threshold.
 metrics:
   main: mean_average_precision
   others: [roc_auc, precision_at_1, search_time]
   business: copies_found_at_false_alarm_rate
   false_alarm_rate: 0.05
+  threshold_from: all_validation_types_together
 
 # Neighbouring clips look alike, so whole blocks of time are resampled, within
 # each film; a clip belongs to the block in which it starts. The fine-tuned network counts as better than the frozen one only if
 # the whole interval of the difference in the main metric on test, both without
 # PCA, lies above zero. The test set is read once; results are also given per
-# film and separately for the live-action film.
+# film and separately for the live-action film. Validation results get the same
+# intervals. Until the single reading only validation clips are scored; the
+# catalogue holds the undistorted frames of every film throughout.
 evidence:
   bootstrap_resamples: 1000
   block_seconds: 60
@@ -158,3 +170,8 @@ change_log:
       layout around cuts, fewest frames per clip, storage format, and the time
       block of a clip. No frame had been extracted for the study and no model had
       been run.
+  - date: 2026-12-17
+    change: >-
+      Perceptual hash, threshold rule and undistorted reference made exact. The
+      frames had been extracted; no distorted clip had been made from them and no
+      model had been run.
