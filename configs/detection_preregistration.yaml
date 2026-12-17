@@ -34,7 +34,55 @@ sampling:
 distortions:
   training: [reencode, resize, crop, brightness_contrast, blur, text_overlay]
   test_only: [mirror, rotation, picture_in_picture, screen_recording]
-  settings: null
+  # One strength is drawn per clip and type, evenly over its range and from the
+  # seed, and held for all frames of the clip, so every model sees the same
+  # copies. Training, validation and test use the same ranges.
+  #
+  # Ranges marked [T] follow the video copy detection task of TRECVID 2008:
+  # https://www-nlpir.nist.gov/projects/tv2008/final.cbcd.video.transformations.pdf
+  # The others are judgment. The films had been viewed for the cut list before
+  # these values were fixed, so none was set by how a film looks.
+  settings:
+    # Frame by frame; a stand-in for video compression, which also works across frames.
+    reencode:
+      jpeg_quality: [10, 40]
+    # [T] Shrunk by this factor, then scaled back to the original size.
+    resize:
+      scale: [0.14, 0.33]
+    # Share of width and of height that is kept, at a random position.
+    crop:
+      kept_share: [0.7, 0.9]
+    # [T] for contrast (a factor around mid-grey); brightness is a share of full scale.
+    brightness_contrast:
+      contrast: [0.7, 1.3]
+      brightness: [-0.2, 0.2]
+    # [T] gives 1 to 3 without a unit; read here as pixels on a frame 352 pixels wide.
+    blur:
+      sigma_share_of_width: [0.003, 0.009]
+    # One line of text; height_share is the height of its capitals. No real site names.
+    text_overlay:
+      height_share: [0.05, 0.12]
+      opacity: [0.6, 1.0]
+      positions: [top, center, bottom]
+      colors: [white, black, red, green]
+      phrases: [FULL MOVIE HD, WATCH PART 2 NOW, SUBSCRIBE FOR MORE]
+    # Left to right; no strength.
+    mirror: {}
+    # To either side; the corners that open up are black.
+    rotation:
+      degrees: [5, 15]
+    # [T] The background is generated, because a film from the catalogue behind the
+    # copy would be a second true match.
+    picture_in_picture:
+      scale: [0.3, 0.5]
+      positions: [top_left, top_right, bottom_left, bottom_right, center]
+      background: color_gradient
+    # Perspective, then blur, then gamma, as in [T]; the numbers are judgment. Each
+    # corner moves inward by between half of the drawn shift and all of it.
+    screen_recording:
+      corner_shift: [0.04, 0.12]
+      sigma_share_of_width: [0.002, 0.005]
+      gamma: [0.7, 1.5]
 
 # The backbone and the number of unfrozen blocks are chosen by the main metric
 # on validation. Ties go to fewer unfrozen blocks, then to the first backbone.
@@ -88,3 +136,7 @@ change_log:
       sampling.cuts_file filled with the list of logos, titles and credits to
       leave out. The cutting rule was fixed before the films were inspected;
       no frame had been extracted for the study and no model had been run.
+  - date: 2026-12-17
+    change: >-
+      distortions.settings filled with the strength of every type. No frame had
+      been extracted for the study and no model had been run.

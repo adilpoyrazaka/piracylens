@@ -33,6 +33,7 @@ FIXED: Mapping[str, Any] = {
 # Slots that must be filled before a step may start.
 STEP_SLOTS: Mapping[str, tuple[str, ...]] = {
     "frames": ("sampling.cuts_file",),
+    "perceptual_hash": ("sampling.cuts_file", "distortions.settings"),
     "training": (
         "sampling.cuts_file",
         "distortions.settings",
@@ -63,6 +64,37 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
 }
 _TOP = frozenset({"fixed_on", "seed", "change_log", *_SCHEMA})
 _MIN_MINUTES = frozenset({"train", "validation", "drawn_test"})
+
+# Ranges of every distortion type, with the widest limits that still make sense.
+_RANGES: Mapping[str, Mapping[str, tuple[float, float]]] = {
+    "reencode": {"jpeg_quality": (1, 100)},
+    "resize": {"scale": (0.01, 1)},
+    "crop": {"kept_share": (0.1, 1)},
+    "brightness_contrast": {"contrast": (0.1, 3), "brightness": (-1, 1)},
+    "blur": {"sigma_share_of_width": (0.0001, 0.1)},
+    "text_overlay": {"height_share": (0.01, 0.5), "opacity": (0.1, 1)},
+    "mirror": {},
+    "rotation": {"degrees": (0.1, 45)},
+    "picture_in_picture": {"scale": (0.05, 1)},
+    "screen_recording": {
+        "corner_shift": (0.001, 0.4),
+        "sigma_share_of_width": (0.0001, 0.1),
+        "gamma": (0.1, 5),
+    },
+}
+_WHOLE = frozenset({"jpeg_quality"})
+
+# Lists to draw from; None means any text.
+_CHOICES: Mapping[str, Mapping[str, frozenset[str] | None]] = {
+    "text_overlay": {
+        "positions": frozenset({"top", "center", "bottom"}),
+        "colors": frozenset({"white", "black", "red", "green"}),
+        "phrases": None,
+    },
+    "picture_in_picture": {
+        "positions": frozenset({"top_left", "top_right", "bottom_left", "bottom_right", "center"}),
+    },
+}
 
 
 class DesignError(ValueError):
@@ -145,6 +177,8 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
         not isinstance(settings, dict) or set(settings) != {*seen, *unseen}
     ):
         raise DesignError("distortions.settings must describe exactly the listed types")
+    for name, values in (settings or {}).items():
+        _distortion(name, values)
 
     models = sections["models"]
     _names(models, "baselines", "models")
@@ -200,6 +234,33 @@ def draw_split(films: Iterable[Film], seed: int, rule: Mapping[str, Any]) -> Spl
                 test=tuple(sorted(test + live)),
             )
     raise DesignError("no draw reaches the minimum minutes")
+
+
+def _distortion(name: str, values: Any) -> None:
+    where = f"distortions.settings.{name}"
+    if name not in _RANGES:
+        raise DesignError(f"{where}: unknown distortion type")
+    ranges, choices = _RANGES[name], _CHOICES.get(name, {})
+    fixed = {"background"} if name == "picture_in_picture" else set()
+    obj = _mapping(values, frozenset({*ranges, *choices, *fixed}), where)
+    for field, (lowest, highest) in ranges.items():
+        kinds = (int,) if field in _WHOLE else (int, float)
+        pair = obj[field]
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or any(type(v) not in kinds for v in pair)
+            or not lowest <= pair[0] < pair[1] <= highest
+        ):
+            raise DesignError(
+                f"{where}.{field} must be a rising pair between {lowest} and {highest}"
+            )
+    for field, allowed in choices.items():
+        unknown = set(_names(obj, field, where)) - (allowed or set(obj[field]))
+        if unknown:
+            raise DesignError(f"{where}.{field} has unknown names {sorted(unknown)}")
+    if fixed and obj["background"] != "color_gradient":
+        raise DesignError(f"{where}.background must be 'color_gradient'")
 
 
 def _split(section: Mapping[str, Any], seed: int, films: tuple[Film, ...]) -> Split:

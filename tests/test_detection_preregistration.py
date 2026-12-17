@@ -25,8 +25,6 @@ def _raw() -> dict:
 
 def _filled() -> dict:
     data = _raw()
-    types = data["distortions"]["training"] + data["distortions"]["test_only"]
-    data["distortions"]["settings"] = {name: {} for name in types}
     data["sampling"]["cuts_file"] = "configs/cuts.yaml"
     data["models"]["training"] = {"epochs": 1}
     data["extras"]["outside_test"] = "disc21"
@@ -74,8 +72,8 @@ def test_every_live_action_film_goes_to_test():
 @pytest.mark.parametrize(
     ("section", "slot", "steps"),
     [
-        ("sampling", "cuts_file", ("frames", "training")),
-        ("distortions", "settings", ("training",)),
+        ("sampling", "cuts_file", ("frames", "perceptual_hash", "training")),
+        ("distortions", "settings", ("perceptual_hash", "training")),
         ("models", "training", ("training",)),
         ("extras", "outside_test", ("training",)),
     ],
@@ -85,7 +83,7 @@ def test_step_is_refused_while_its_slot_is_empty(section, slot, steps):
     data = _filled()
     data[section][slot] = None
     design = parse_design(data, FILMS)
-    for step in ("frames", "training"):
+    for step in ("frames", "perceptual_hash", "training"):
         complete.require(step)
         if step in steps:
             with pytest.raises(DesignError, match=f"{section}.{slot}"):
@@ -117,6 +115,50 @@ def test_invalid_values_are_rejected(section, field, value, message):
     data = _filled()
     data[section][field] = value
     with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+def test_repo_design_allows_the_perceptual_hash_but_not_training():
+    design = load_design(DESIGN, FILMS)
+    design.require("perceptual_hash")
+    with pytest.raises(DesignError, match="models.training"):
+        design.require("training")
+
+
+@pytest.mark.parametrize(
+    ("name", "field", "value", "message"),
+    [
+        ("resize", "scale", [0.33, 0.14], "rising pair"),
+        ("resize", "scale", [0.2, 0.2], "rising pair"),
+        ("resize", "scale", [0, 0.33], "rising pair"),
+        ("resize", "scale", 0.2, "rising pair"),
+        ("crop", "kept_share", [0.7, 1.2], "rising pair"),
+        ("crop", "kept_share", [0.7, 0.8, 0.9], "rising pair"),
+        ("rotation", "degrees", ["5", "15"], "rising pair"),
+        ("reencode", "jpeg_quality", [10.5, 40], "rising pair"),
+        ("text_overlay", "opacity", [0.6, True], "rising pair"),
+        ("text_overlay", "positions", ["top", "left"], "unknown names"),
+        ("text_overlay", "phrases", [], "non-empty list"),
+        ("picture_in_picture", "background", "catalogue_film", "color_gradient"),
+        ("mirror", "degrees", [5, 15], "unexpected fields"),
+    ],
+)
+def test_invalid_distortion_strengths_are_rejected(name, field, value, message):
+    data = _raw()
+    data["distortions"]["settings"][name][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+def test_missing_strength_and_unknown_type_are_rejected():
+    data = _raw()
+    del data["distortions"]["settings"]["blur"]["sigma_share_of_width"]
+    with pytest.raises(DesignError, match="missing fields"):
+        parse_design(data, FILMS)
+    data = _raw()
+    data["distortions"]["test_only"].append("grayscale")
+    data["distortions"]["settings"]["grayscale"] = {}
+    with pytest.raises(DesignError, match="unknown distortion type"):
         parse_design(data, FILMS)
 
 
