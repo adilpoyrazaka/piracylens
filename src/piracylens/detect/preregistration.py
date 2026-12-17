@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +38,7 @@ FIXED: Mapping[str, Any] = {
 STEP_SLOTS: Mapping[str, tuple[str, ...]] = {
     "frames": ("sampling.cuts_file",),
     "perceptual_hash": ("sampling.cuts_file", "distortions.settings"),
+    "frozen_cnn": ("sampling.cuts_file", "distortions.settings", "extras.outside_test"),
     "training": (
         "sampling.cuts_file",
         "distortions.settings",
@@ -44,6 +46,34 @@ STEP_SLOTS: Mapping[str, tuple[str, ...]] = {
         "extras.outside_test",
     ),
 }
+
+# The outside test whose rules are written down, and the choices its code relies on.
+OUTSIDE_TEST = "vsc22"
+_OUTSIDE_FIXED: Mapping[str, Any] = {
+    "queries": "test",
+    "references": "validation",
+    "copied_parts_per_query": 1,
+    "own_distortions": False,
+    "catalogues": ["matched", "all_references"],
+    "with_pca": False,
+    "resampled_unit": "reference_video",
+    "clear_drop": {
+        "catalogue": "matched",
+        "figures": ["copies_found", "false_alarms"],
+        "compared_with": "mean_over_all_types_on_test",
+    },
+}
+_OUTSIDE = frozenset(
+    {
+        "ground_truth_sha256",
+        "min_copied_part_s",
+        "edge_margin_s",
+        "catalogue_frames",
+        "models",
+        "download_attempts",
+        *_OUTSIDE_FIXED,
+    }
+)
 
 _SCHEMA: Mapping[str, frozenset[str]] = {
     "split": frozenset(
@@ -81,7 +111,9 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
     ),
     "metrics": frozenset({"main", "others", "business", "false_alarm_rate", "threshold_from"}),
     "evidence": frozenset({"bootstrap_resamples", "block_seconds", "confidence", "test_reads"}),
-    "extras": frozenset({"grad_cam_clips", "outside_test_options", "outside_test"}),
+    "extras": frozenset(
+        {"grad_cam_clips", "outside_test_options", "outside_test", "outside_settings"}
+    ),
 }
 _TOP = frozenset({"fixed_on", "seed", "change_log", *_SCHEMA})
 _MIN_MINUTES = frozenset({"train", "validation", "drawn_test"})
@@ -228,6 +260,7 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
     options = _names(extras, "outside_test_options", "extras")
     if extras["outside_test"] is not None and extras["outside_test"] not in options:
         raise DesignError(f"extras.outside_test must be one of {list(options)}")
+    _outside_test(extras, sampling["clip_seconds"], models["baselines"])
 
     return Design(
         seed=seed,
@@ -293,6 +326,28 @@ def _distortion(name: str, values: Any) -> None:
             raise DesignError(f"{where}.{field} has unknown names {sorted(unknown)}")
     if fixed and obj["background"] != "color_gradient":
         raise DesignError(f"{where}.background must be 'color_gradient'")
+
+
+def _outside_test(extras: Mapping[str, Any], clip_seconds: int, baselines: list[str]) -> None:
+    where = "extras.outside_settings"
+    if extras["outside_test"] is None and extras["outside_settings"] is None:
+        return
+    if extras["outside_test"] != OUTSIDE_TEST or extras["outside_settings"] is None:
+        raise DesignError(f"{where} must be filled together with outside_test: {OUTSIDE_TEST}")
+    rules = _mapping(extras["outside_settings"], _OUTSIDE, where)
+    for field, expected in _OUTSIDE_FIXED.items():
+        if type(rules[field]) is not type(expected) or rules[field] != expected:
+            raise DesignError(f"{where}.{field} must be {expected!r}")
+    for field in ("min_copied_part_s", "catalogue_frames", "download_attempts"):
+        _positive_int(rules, field, where)
+    margin = _share(rules, "edge_margin_s", where)
+    if rules["min_copied_part_s"] < clip_seconds + 2 * margin:
+        raise DesignError(f"{where}.min_copied_part_s is too short for a clip and its margins")
+    if rules["models"] != [*baselines, "fine_tuned_cnn"]:
+        raise DesignError(f"{where}.models must be the baselines and the fine-tuned network")
+    digest = rules["ground_truth_sha256"]
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise DesignError(f"{where}.ground_truth_sha256 must be a SHA-256 in lower case")
 
 
 def _split(section: Mapping[str, Any], seed: int, films: tuple[Film, ...]) -> Split:

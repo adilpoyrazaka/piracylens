@@ -148,11 +148,56 @@ evidence:
   test_reads: 1
 
 # Grad-CAM is shown for randomly drawn test clips, not for selected ones.
-# The outside test runs once, with the chosen model and threshold unchanged.
+#
+# The outside test shows whether the result carries over to videos from real
+# cameras: the dataset of Meta's 2023 Video Similarity Challenge. It is read once,
+# after the test films. The perceptual hash and the frozen network are read with
+# the fine-tuned one, because a drop cannot be explained without them; each keeps
+# its own threshold from validation. Networks are used without PCA, as in the main
+# comparison. The dataset is for local use: no video, picture or uploader name
+# from it enters this repository.
 extras:
   grad_cam_clips: 20
   outside_test_options: [vsc22, disc21]
-  outside_test: null
+  outside_test: vsc22
+  outside_settings:
+    # The dataset's own setup: test queries against the validation references.
+    queries: test
+    references: validation
+    ground_truth_sha256: 29cad4a06b6cde44128c823703c6e9bb1d3aea2b71321d3bee2e81f04227fc4c
+    # Every query with this many copied parts (rows of the ground truth) whose
+    # part lasts at least min_copied_part_s gives one clip of sampling.clip_seconds.
+    # Its start is drawn evenly, from the seed, with the whole clip at least
+    # edge_margin_s away from both ends of the part. Copies whose speed was changed stay.
+    copied_parts_per_query: 1
+    min_copied_part_s: 11
+    edge_margin_s: 0.5
+    # The dataset's copies are already edited, so no distortion is added. Flat
+    # frames and short clips are judged on the edited clip; the original is not given.
+    own_distortions: false
+    # The references of all chosen clips are put in random order, from the seed. The
+    # matched catalogue takes them in that order until it holds at least
+    # catalogue_frames frames, the size of the study's own catalogue (measured),
+    # and each clip's own reference is added for that clip. The second catalogue
+    # holds all of them. Non-copies are the same clips without their own reference.
+    catalogues: [matched, all_references]
+    catalogue_frames: 4517
+    models: [phash, frozen_cnn, fine_tuned_cnn]
+    with_pca: false
+    # The edits are not labelled, so there is one average precision, not one per
+    # type. Clips of the same reference video are resampled together.
+    resampled_unit: reference_video
+    # A video that cannot be fetched or read after this many attempts is left out,
+    # with its clip, before any model runs; the number is reported.
+    download_attempts: 3
+    # The fine-tuned network drops clearly if, with this catalogue, the whole
+    # interval of the copies found lies below its figure on the test films, or the
+    # whole interval of the false alarms lies above it. Figures on the test films
+    # are means over all distortion types. Only then are live-action films added.
+    clear_drop:
+      catalogue: matched
+      figures: [copies_found, false_alarms]
+      compared_with: mean_over_all_types_on_test
 
 change_log:
   - date: 2026-12-16
@@ -175,3 +220,10 @@ change_log:
       Perceptual hash, threshold rule and undistorted reference made exact. The
       frames had been extracted; no distorted clip had been made from them and no
       model had been run.
+  - date: 2026-12-17
+    change: >-
+      extras.outside_test filled and its rules added. The outside test now also
+      reads the two baselines, not only the chosen network. The perceptual hash
+      had been scored on validation; no network had been run. Of the outside set
+      only the ground truth, the video descriptions and some file sizes had been
+      looked at; no video had been downloaded.

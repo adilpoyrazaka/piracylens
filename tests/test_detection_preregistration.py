@@ -27,7 +27,6 @@ def _filled() -> dict:
     data = _raw()
     data["sampling"]["cuts_file"] = "configs/cuts.yaml"
     data["models"]["training"] = {"epochs": 1}
-    data["extras"]["outside_test"] = "disc21"
     return data
 
 
@@ -72,18 +71,20 @@ def test_every_live_action_film_goes_to_test():
 @pytest.mark.parametrize(
     ("section", "slot", "steps"),
     [
-        ("sampling", "cuts_file", ("frames", "perceptual_hash", "training")),
-        ("distortions", "settings", ("perceptual_hash", "training")),
+        ("sampling", "cuts_file", ("frames", "perceptual_hash", "frozen_cnn", "training")),
+        ("distortions", "settings", ("perceptual_hash", "frozen_cnn", "training")),
         ("models", "training", ("training",)),
-        ("extras", "outside_test", ("training",)),
+        ("extras", "outside_test", ("frozen_cnn", "training")),
     ],
 )
 def test_step_is_refused_while_its_slot_is_empty(section, slot, steps):
     complete = parse_design(_filled(), FILMS)
     data = _filled()
     data[section][slot] = None
+    if slot == "outside_test":
+        data["extras"]["outside_settings"] = None
     design = parse_design(data, FILMS)
-    for step in ("frames", "perceptual_hash", "training"):
+    for step in ("frames", "perceptual_hash", "frozen_cnn", "training"):
         complete.require(step)
         if step in steps:
             with pytest.raises(DesignError, match=f"{section}.{slot}"):
@@ -125,9 +126,50 @@ def test_invalid_values_are_rejected(section, field, value, message):
         parse_design(data, FILMS)
 
 
-def test_repo_design_allows_the_perceptual_hash_but_not_training():
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("queries", "train", "queries must be"),
+        ("references", "train", "references must be"),
+        ("copied_parts_per_query", 2, "copied_parts_per_query must be"),
+        ("copied_parts_per_query", True, "copied_parts_per_query must be"),
+        ("own_distortions", True, "own_distortions must be"),
+        ("with_pca", 0, "with_pca must be"),
+        ("catalogues", ["all_references"], "catalogues must be"),
+        ("resampled_unit", "clip", "resampled_unit must be"),
+        ("clear_drop", {"catalogue": "all_references"}, "clear_drop must be"),
+        ("min_copied_part_s", 10, "too short for a clip"),
+        ("edge_margin_s", 0.6, "too short for a clip"),
+        ("edge_margin_s", 0, "between 0 and 1"),
+        ("catalogue_frames", 0, "positive integer"),
+        ("download_attempts", 1.5, "positive integer"),
+        ("models", ["fine_tuned_cnn"], "baselines and the fine-tuned"),
+        ("ground_truth_sha256", "29CAD4", "SHA-256"),
+        ("extra", 1, "unexpected fields"),
+    ],
+)
+def test_invalid_outside_test_rules_are_rejected(field, value, message):
+    data = _raw()
+    data["extras"]["outside_settings"][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("outside_test", None), ("outside_test", "disc21"), ("outside_settings", None)],
+)
+def test_outside_test_and_its_rules_come_together(field, value):
+    data = _raw()
+    data["extras"][field] = value
+    with pytest.raises(DesignError, match="filled together"):
+        parse_design(data, FILMS)
+
+
+def test_repo_design_allows_the_baselines_but_not_training():
     design = load_design(DESIGN, FILMS)
     design.require("perceptual_hash")
+    design.require("frozen_cnn")
     with pytest.raises(DesignError, match="models.training"):
         design.require("training")
 
