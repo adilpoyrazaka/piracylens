@@ -189,6 +189,22 @@ def test_installed_versions_are_the_ones_of_the_design():
 
 
 @pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("tolerance_s", 0, "positive integer"),
+        ("models", ["fine_tuned_cnn"], "models must be"),
+        ("with_pca", True, "with_pca must be"),
+        ("extra", 1, "unexpected fields"),
+    ],
+)
+def test_invalid_moment_check_is_rejected(field, value, message):
+    data = _raw()
+    data["moment_check"][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+@pytest.mark.parametrize(
     ("field", "value"),
     [("outside_test", None), ("outside_test", "disc21"), ("outside_settings", None)],
 )

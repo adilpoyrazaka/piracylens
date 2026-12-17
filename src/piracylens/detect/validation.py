@@ -20,7 +20,9 @@ from piracylens.detect.evaluate import (
     ClipTable,
     copy_and_other_scores,
     false_alarm_threshold,
+    moment_report,
     report,
+    right_moment_share,
 )
 from piracylens.detect.extract_frames import clip_path
 from piracylens.detect.preregistration import Design
@@ -93,6 +95,50 @@ def summarize(
     }
 
 
+class MomentCheck:
+    """Collects how often clip frames find their own moment in their own film."""
+
+    def __init__(
+        self,
+        clips: Sequence[tuple[str, Mapping[str, Any]]],
+        film_of_frame: np.ndarray,
+        second_of_frame: np.ndarray,
+        table: ClipTable,
+        design: Design,
+    ) -> None:
+        self._clips, self._table, self._design = clips, table, design
+        self._columns = [np.flatnonzero(film_of_frame == own) for own in table.own_film]
+        self._seconds = second_of_frame
+        self._shares: dict[str, np.ndarray] = {}
+
+    def add(self, name: str, clip: int, similarity: np.ndarray) -> None:
+        """Add one version of one clip, with its similarity to every catalogue frame."""
+        entry, columns = self._clips[clip][1], self._columns[clip]
+        values = self._shares.setdefault(name, np.full(len(self._clips), np.nan))
+        values[clip] = right_moment_share(
+            similarity[:, columns],
+            self._seconds[columns],
+            np.array(entry["seconds"]) + entry["shift_s"],
+            self._design.moment_check["tolerance_s"],
+        )
+
+    def result(self) -> dict[str, Any]:
+        """Return the figures of the check, per type and for undistorted clips."""
+        if any(np.isnan(values).any() for values in self._shares.values()):
+            raise EvaluationError("the moment check is missing clips")
+        shares = {name: v for name, v in self._shares.items() if name != UNDISTORTED}
+        return {
+            "tolerance_s": self._design.moment_check["tolerance_s"],
+            **moment_report(
+                shares,
+                self._shares[UNDISTORTED],
+                self._table,
+                self._design.evidence,
+                self._design.seed,
+            ),
+        }
+
+
 def save_json(path: Path, result: Mapping[str, Any]) -> None:
     """Write a result file, replacing an earlier one only when it is complete."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,3 +196,15 @@ def print_result(result: Mapping[str, Any]) -> None:
         print(f"mean {field}: interval {low:.3f} to {high:.3f}")
     for film_id, metrics in result["per_film"].items():
         line(f"{film_id} ({metrics['clips']})", metrics["mean"])
+
+
+def print_moments(result: Mapping[str, Any]) -> None:
+    """Print the moment check of one model as a table."""
+    films = sorted(result["mean"]["per_film"])
+    print(f"right moment within {result['tolerance_s']} s (extra check)")
+    print(f"{'':22}{'share':>7}{'interval':>16}  " + "  ".join(films))
+    for name in (UNDISTORTED, *(n for n in result if n not in ("tolerance_s", UNDISTORTED))):
+        entry = result[name]
+        low, high = entry["interval"]
+        per_film = "  ".join(f"{entry['per_film'][f]:{len(f)}.3f}" for f in films)
+        print(f"{name:22}{entry['value']:7.3f}{low:9.3f}-{high:.3f}  {per_film}")

@@ -40,9 +40,11 @@ from piracylens.detect.preregistration import DESIGN, load_design
 from piracylens.detect.validation import (
     UNDISTORTED,
     EvaluationError,
+    MomentCheck,
     clip_versions,
     load_index,
     load_scores,
+    print_moments,
     print_result,
     read_image,
     save_json,
@@ -76,12 +78,13 @@ def main(argv: list[str] | None = None) -> int:
         clips = [(f, clip) for f in design.split.validation for clip in films[f]["clips"]]
         table = ClipTable.build(film_ids, [(film_id, clip["start"]) for film_id, clip in clips])
         paths = [
-            (film_id, catalogue_path(FRAMES, film_id, second))
+            (film_id, second, catalogue_path(FRAMES, film_id, second))
             for film_id in film_ids
             for second in films[film_id]["catalogue"]
         ]
-        film_of_frame = np.array([film_ids.index(film_id) for film_id, _ in paths])
-        in_training = np.array([film_id in design.split.train for film_id, _ in paths])
+        film_of_frame = np.array([film_ids.index(film_id) for film_id, _, _ in paths])
+        second_of_frame = np.array([second for _, second, _ in paths])
+        in_training = np.array([film_id in design.split.train for film_id, _, _ in paths])
         clip_frames = sum(len(clip["seconds"]) for _, clip in clips) * len(versions)
         print(
             f"{len(clips)} validation clips in {len(versions)} versions, {clip_frames:,} pictures; "
@@ -100,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         phash = load_scores(OUT_DIR / PHASH, types, table)
         with ThreadPoolExecutor(WORKERS) as pool:
             catalogue = np.array(
-                list(pool.map(lambda item: prepare(read_image(item[1]), size), paths))
+                list(pool.map(lambda item: prepare(read_image(item[2]), size), paths))
             )
             prepared = list(pool.map(prepared_clip, clips))
         print(f"pictures prepared: {time.perf_counter() - begin:.0f} s", flush=True)
@@ -150,6 +153,13 @@ def main(argv: list[str] | None = None) -> int:
                     design.evidence,
                     design.seed,
                 )
+                if label == "without_pca":
+                    moments = MomentCheck(clips, film_of_frame, second_of_frame, table, design)
+                    for row, (n, end) in enumerate(zip(lengths, ends, strict=True)):
+                        clip, version = divmod(row, len(versions))
+                        similarity = part["clips"][end - n : end] @ part["catalogue"].T
+                        moments.add(versions[version], clip, similarity)
+                    result["right_moment"] = moments.result()
                 stem = f"frozen_{backbone.lower()}_{label}_validation"
                 save_scores(OUT_DIR / f"{stem}.npz", scores, table)
                 save_json(OUT_DIR / f"{stem}.json", result)
@@ -164,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"mean average precision above the perceptual hash by "
                     f"{result['gain_over_phash']['value']:+.3f}: interval {low:+.3f} to {high:+.3f}"
                 )
+                if "right_moment" in result:
+                    print_moments(result["right_moment"])
             print(
                 f"PCA keeps {entry['pca_explained_variance']:.1%} of the variance of the "
                 f"training frames in {rules['pca_components']} of {entry['vector_size']:,} numbers"

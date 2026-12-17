@@ -100,6 +100,10 @@ def test_command_scores_validation_clips_only(study, capsys):
     assert set(result["per_film"]) == set(design.split.validation)
     # Undistorted clips are exact copies of catalogue frames here.
     assert result["undistorted"]["precision_at_1"] == 1
+    moments = result["right_moment"]
+    assert set(moments) == {"tolerance_s", "undistorted", *design.distortions["training"], "mean"}
+    assert moments["undistorted"]["value"] == 1
+    assert 0.5 < moments["reencode"]["value"] <= 1
     with np.load(folder / "out" / "phash_validation.npz") as saved:
         assert saved["undistorted"].shape == (4, 12)
         own = [saved["film_ids"].tolist().index(f) for f in saved["film_of_clip"]]

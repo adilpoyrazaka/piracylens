@@ -47,6 +47,20 @@ def film_scores(similarity: np.ndarray, film_of_frame: np.ndarray, films: int) -
     return np.array([similarity[:, film_of_frame == i].max(axis=1).mean() for i in range(films)])
 
 
+def right_moment_share(
+    similarity: np.ndarray, seconds: np.ndarray, taken_at: np.ndarray, tolerance_s: float
+) -> float:
+    """Return how often a clip's frames find their own moment in their own film.
+
+    similarity has one row per clip frame and one column per catalogue frame of the
+    clip's own film; seconds are the instants of the columns, taken_at those of the
+    rows. If several columns are equally similar, their share of right ones counts.
+    """
+    best = similarity == similarity.max(axis=1, keepdims=True)
+    right = np.abs(seconds[None, :] - taken_at[:, None]) <= tolerance_s
+    return float(((best & right).sum(axis=1) / best.sum(axis=1)).mean())
+
+
 def copy_and_other_scores(scores: np.ndarray, own_film: np.ndarray) -> tuple[np.ndarray, ...]:
     """Return each clip's score with its own film in the catalogue and without it."""
     without = scores.copy()
@@ -155,6 +169,37 @@ def gain_interval(
     tail = (1 - evidence["confidence"]) / 2
     low, high = np.quantile(draws, [tail, 1 - tail])
     return {"value": gain(np.arange(len(table.starts))), "interval": [float(low), float(high)]}
+
+
+def moment_report(
+    shares: Mapping[str, np.ndarray],
+    reference: np.ndarray,
+    table: ClipTable,
+    evidence: Mapping[str, Any],
+    seed: int,
+) -> dict[str, Any]:
+    """Return the share of right moments per type, on average and for undistorted clips.
+
+    shares holds one value per clip for each type. The intervals use the same
+    resampled clips as intervals().
+    """
+    values = {**shares, "mean": np.mean(list(shares.values()), axis=0), "undistorted": reference}
+    rng = np.random.default_rng(seed)
+    draws = [
+        resampled_rows(table, evidence["block_seconds"], rng)
+        for _ in range(evidence["bootstrap_resamples"])
+    ]
+    tail = (1 - evidence["confidence"]) / 2
+    films = np.array(table.film_of_clip)
+    result: dict[str, Any] = {}
+    for name, v in values.items():
+        low, high = np.quantile([v[rows].mean() for rows in draws], [tail, 1 - tail])
+        result[name] = {
+            "value": float(v.mean()),
+            "interval": [float(low), float(high)],
+            "per_film": {f: float(v[films == f].mean()) for f in sorted(set(table.film_of_clip))},
+        }
+    return result
 
 
 def report(

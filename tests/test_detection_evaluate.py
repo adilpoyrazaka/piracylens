@@ -11,8 +11,10 @@ from piracylens.detect.evaluate import (
     film_scores,
     gain_interval,
     intervals,
+    moment_report,
     report,
     resampled_rows,
+    right_moment_share,
     type_metrics,
 )
 
@@ -134,3 +136,39 @@ def test_gain_is_paired_on_the_same_clips():
     assert 0 < low < better["value"] < high
     with pytest.raises(ValueError, match="different distortion types"):
         gain_interval(good, {"x": good["x"]}, table, EVIDENCE, 3)
+
+
+def test_right_moment_needs_the_best_frame_near_the_true_instant():
+    seconds = np.array([0, 1, 2, 3, 10])
+    similarity = np.array(
+        [
+            [0.1, 0.2, 0.9, 0.3, 0.4],  # second 2 for 0.5: 1.5 s away, right
+            [0.1, 0.2, 0.3, 0.9, 0.4],  # second 3 for 0.5: 2.5 s away, wrong
+            [0.1, 0.2, 0.9, 0.3, 0.4],  # second 2 for 4.0: exactly 2 s away, right
+        ]
+    )
+    taken_at = np.array([0.5, 0.5, 4.0])
+    assert right_moment_share(similarity, seconds, taken_at, 2) == pytest.approx(2 / 3)
+
+
+def test_equally_similar_frames_count_by_their_share_of_right_ones():
+    similarity = np.array([[0.9, 0.9, 0.1, 0.9, 0.9]])
+    seconds = np.array([0, 1, 2, 30, 31])
+    assert right_moment_share(similarity, seconds, np.array([0.5]), 2) == 0.5
+
+
+def test_moment_report_averages_types_and_keeps_the_reference_apart():
+    table = _table()
+    shares = {"x": np.array([1, 1, 1, 1, 1, 0, 0, 0.0]), "y": np.full(8, 0.5)}
+    result = moment_report(shares, np.ones(8), table, EVIDENCE, 3)
+    assert set(result) == {"x", "y", "mean", "undistorted"}
+    assert result["x"]["value"] == 5 / 8
+    assert result["x"]["per_film"] == {"a": 1, "b": 0}
+    assert result["mean"]["value"] == pytest.approx((5 / 8 + 0.5) / 2)
+    assert result["undistorted"] == {
+        "value": 1,
+        "interval": [1, 1],
+        "per_film": {"a": 1, "b": 1},
+    }
+    low, high = result["x"]["interval"]
+    assert low < 5 / 8 < high

@@ -84,7 +84,10 @@ def check_weights(path: Path, expected_md5: str) -> None:
 def load_frozen(name: str, rules: Mapping[str, Any]) -> Network:
     """Return a backbone with its ImageNet weights, downloaded by Keras on first use."""
     check_versions(rules)
-    _, network = build_backbone(name, rules["input_size"], "imagenet")
+    try:
+        _, network = build_backbone(name, rules["input_size"], "imagenet")
+    except Exception as error:  # Keras raises a bare Exception when a download fails.
+        raise NetworkError(f"the weights of {name} could not be loaded: {error}") from error
     folder = Path(os.environ.get("KERAS_HOME") or Path.home() / ".keras") / "models"
     check_weights(folder / WEIGHT_FILES[name], rules["weights_md5"][name])
     return network

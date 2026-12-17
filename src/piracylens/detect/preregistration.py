@@ -123,6 +123,7 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
     ),
     "metrics": frozenset({"main", "others", "business", "false_alarm_rate", "threshold_from"}),
     "evidence": frozenset({"bootstrap_resamples", "block_seconds", "confidence", "test_reads"}),
+    "moment_check": frozenset({"tolerance_s", "models", "with_pca"}),
     "extras": frozenset(
         {"grad_cam_clips", "outside_test_options", "outside_test", "outside_settings"}
     ),
@@ -186,6 +187,7 @@ class Design:
     models: Mapping[str, Any]
     metrics: Mapping[str, Any]
     evidence: Mapping[str, Any]
+    moment_check: Mapping[str, Any]
     extras: Mapping[str, Any]
 
     def require(self, step: str) -> None:
@@ -275,6 +277,14 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
         raise DesignError(f"extras.outside_test must be one of {list(options)}")
     _outside_test(extras, sampling["clip_seconds"], models["baselines"])
 
+    moments = sections["moment_check"]
+    _positive_int(moments, "tolerance_s", "moment_check")
+    _fixed(
+        moments,
+        {"models": [*models["baselines"], "fine_tuned_cnn"], "with_pca": False},
+        "moment_check",
+    )
+
     return Design(
         seed=seed,
         split=_split(sections["split"], seed, tuple(films)),
@@ -283,6 +293,7 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
         models=models,
         metrics=sections["metrics"],
         evidence=evidence,
+        moment_check=moments,
         extras=extras,
     )
 

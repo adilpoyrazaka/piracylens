@@ -118,6 +118,15 @@ def test_frozen_network_uses_imagenet_weights_and_checks_them(tmp_path, monkeypa
         networks.load_frozen("ResNet50", other)
 
 
+def test_a_failed_download_is_reported_in_one_line(monkeypatch):
+    def fail(*_):
+        raise Exception("URL fetch failure")  # noqa: TRY002 (as Keras does)
+
+    monkeypatch.setattr(networks, "build_backbone", fail)
+    with pytest.raises(NetworkError, match="ResNet50 could not be loaded: URL fetch failure"):
+        networks.load_frozen("ResNet50", RULES)
+
+
 def test_hashes_and_file_names_are_the_ones_keras_checks():
     from keras.src.applications import efficientnet, resnet
 

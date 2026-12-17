@@ -31,8 +31,10 @@ from piracylens.detect.preregistration import DESIGN, load_design
 from piracylens.detect.validation import (
     UNDISTORTED,
     EvaluationError,
+    MomentCheck,
     clip_versions,
     load_index,
+    print_moments,
     print_result,
     read_image,
     save_json,
@@ -95,19 +97,19 @@ def main(argv: list[str] | None = None) -> int:
 
         begin = time.perf_counter()
         paths = [
-            (i, catalogue_path(FRAMES, film_id, second))
+            (i, second, catalogue_path(FRAMES, film_id, second))
             for i, film_id in enumerate(film_ids)
             for second in films[film_id]["catalogue"]
         ]
         with ThreadPoolExecutor(WORKERS) as pool:
             catalogue = np.array(
-                list(pool.map(lambda item: perceptual_hash(read_image(item[1]), **sizes), paths))
+                list(pool.map(lambda item: perceptual_hash(read_image(item[2]), **sizes), paths))
             )
             print(f"catalogue hashed: {time.perf_counter() - begin:.0f} s", flush=True)
             hashed = list(pool.map(hash_clip, clips))
         print(f"clips distorted and hashed: {time.perf_counter() - begin:.0f} s", flush=True)
 
-        film_of_frame = np.array([i for i, _ in paths])
+        film_of_frame = np.array([i for i, _, _ in paths])
         searching = time.perf_counter()
         scores = {
             name: np.array(
@@ -119,15 +121,24 @@ def main(argv: list[str] | None = None) -> int:
             for name in (UNDISTORTED, *types)
         }
         per_clip_ms = (time.perf_counter() - searching) / (len(clips) * len(scores)) * 1000
+
+        table = ClipTable.build(film_ids, [(film_id, clip["start"]) for film_id, clip in clips])
+        second_of_frame = np.array([second for _, second, _ in paths])
+        moments = MomentCheck(clips, film_of_frame, second_of_frame, table, design)
+        for name in scores:
+            for i, h in enumerate(hashed):
+                moments.add(name, i, equal_bits(h[name], catalogue))
+        moment_result = moments.result()
     except (EvaluationError, OSError) as error:
         print(f"STOP: {error}", file=sys.stderr)
         return 1
 
-    table = ClipTable.build(film_ids, [(film_id, clip["start"]) for film_id, clip in clips])
     result = summarize("phash", scores, table, per_clip_ms, design)
+    result["right_moment"] = moment_result
     save_scores(OUT_DIR / f"{NAME}.npz", scores, table)
     save_json(OUT_DIR / f"{NAME}.json", result)
     print_result(result)
+    print_moments(moment_result)
     print(f"written {OUT_DIR / NAME}.json and .npz, {time.perf_counter() - begin:.0f} s in total")
     return 0
 

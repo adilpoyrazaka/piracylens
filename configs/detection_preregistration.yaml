@@ -177,6 +177,22 @@ evidence:
   confidence: 0.95
   test_reads: 1
 
+# An extra check, added after the validation results of the perceptual hash and
+# the frozen networks: the scores above ask only which film a clip comes from, and
+# twelve films that look unalike may be told apart by their style. For each frame
+# of a clip, the most similar catalogue frame of the clip's own film is right if it
+# lies at most tolerance_s from the instant the clip frame was taken; if several
+# frames are equally similar, their share of right ones counts. A clip's value is
+# the mean over its frames, averaged over the clips of a type and then over the
+# types, with the same resampled blocks. Undistorted clips show what can be reached,
+# since neighbouring seconds of a still scene look the same. It is reported for
+# these models, on validation and on test, and changes no threshold, no main
+# metric and no rule for choosing or comparing models.
+moment_check:
+  tolerance_s: 2
+  models: [phash, frozen_cnn, fine_tuned_cnn]
+  with_pca: false
+
 # Grad-CAM is shown for randomly drawn test clips, not for selected ones.
 #
 # The outside test shows whether the result carries over to videos from real
@@ -262,3 +278,9 @@ change_log:
       models.networks added: input, output, PCA, weights and versions of the
       networks, and which frozen network the fine-tuned one is compared with. The
       perceptual hash had been scored on validation; no network had been run.
+  - date: 2026-12-17
+    change: >-
+      moment_check added as an extra check, after the perceptual hash and both
+      frozen networks had been scored on validation and the better network had
+      reached a mean average precision of 0.998. None of its own figures had been
+      computed. No network had been trained and no test clip had been scored.

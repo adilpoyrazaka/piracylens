@@ -109,6 +109,10 @@ def test_command_scores_both_networks_on_validation_clips_only(study, capsys):
             assert result["non_copies_flagged"] <= 1
             assert set(result["per_type"]) == {*design.distortions["training"], "mean"}
             assert result["undistorted"]["precision_at_1"] == 1
+            assert ("right_moment" in result) == (label == "without_pca")
+            if label == "without_pca":
+                assert result["right_moment"]["undistorted"]["value"] == 1
+                assert result["right_moment"]["reencode"]["value"] > 0.5
             with np.load(out / f"{stem}.npz") as saved:
                 own = [saved["film_ids"].tolist().index(f) for f in saved["film_of_clip"]]
                 # Undistorted clips are exact copies of catalogue frames here.
@@ -155,6 +159,24 @@ def test_every_clip_is_scored_on_its_own_frames(study):
             expected.append(best.mean(axis=0))
     with np.load(folder / "out" / "frozen_resnet50_without_pca_validation.npz") as saved:
         assert saved["undistorted"] == pytest.approx(np.array(expected), abs=1e-5)
+
+
+def test_moment_check_uses_the_instant_each_frame_was_taken(study):
+    folder, design, _ = study
+    path = module.FRAMES / "index.json"
+    index = json.loads(path.read_text(encoding="utf-8"))
+    # Two whole seconds off is still right, anything above is not.
+    first, second = design.split.validation
+    for film_id, shift in ((first, 2.0), (second, 2.5)):
+        for clip in index["films"][film_id]["clips"]:
+            clip["shift_s"] = shift
+    path.write_text(json.dumps(index), encoding="utf-8")
+    assert perceptual_hash.main([]) == 0
+    assert module.main([]) == 0
+    for stem in ("phash", "frozen_resnet50_without_pca"):
+        text = (folder / "out" / f"{stem}_validation.json").read_text(encoding="utf-8")
+        per_film = json.loads(text)["right_moment"]["undistorted"]["per_film"]
+        assert per_film == {first: 1, second: 0}
 
 
 def test_a_tie_goes_to_the_first_backbone(study, monkeypatch):
