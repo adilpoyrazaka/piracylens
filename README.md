@@ -219,6 +219,13 @@ python -m piracylens.detect.download_films
 
 Downloads each film from [Blender's video site](https://video.blender.org) to `data/raw/films/`, about 1.7 GB in total. A file is kept only if its size matches what the site reports and its picture height and duration match the list. The first download records the address, size, SHA-256 and picture properties of every file in `configs/detection_films_manifest.json`; later runs check local files against it and download only what is missing. `--dry-run` asks the site for the file sizes and downloads nothing.
 
+```bash
+python -m piracylens.detect.extract_frames --dry-run
+python -m piracylens.detect.extract_frames
+```
+
+Checks every film against the manifest, then writes the undistorted frames of the study to `data/interim/detection_frames/`: the catalogue (one frame per whole second) and the 10-second clips, whose frames are taken at instants shifted against the catalogue. Logos, titles and credits listed in `configs/detection_cuts.yaml` are left out, and so are flat frames. The sampling rules are in `configs/detection_preregistration.yaml`, committed before any frame was extracted. `index.json` in the same folder lists every frame and clip. The folder appears only when all films are done; an existing one is never overwritten. `--dry-run` prints the planned counts and reads no film.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |
@@ -256,7 +263,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  detect/           copy detection: source film list and download
+  detect/           copy detection: source films, pre-registered design and frame extraction
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```
