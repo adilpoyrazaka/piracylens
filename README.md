@@ -226,6 +226,13 @@ python -m piracylens.detect.extract_frames
 
 Checks every film against the manifest, then writes the undistorted frames of the study to `data/interim/detection_frames/`: the catalogue (one frame per whole second) and the 10-second clips, whose frames are taken at instants shifted against the catalogue. Logos, titles and credits listed in `configs/detection_cuts.yaml` are left out, and so are flat frames. The sampling rules are in `configs/detection_preregistration.yaml`, committed before any frame was extracted. `index.json` in the same folder lists every frame and clip. The folder appears only when all films are done; an existing one is never overwritten. `--dry-run` prints the planned counts and reads no film.
 
+```bash
+python -m piracylens.detect.perceptual_hash --dry-run
+python -m piracylens.detect.perceptual_hash
+```
+
+Evaluates the simplest baseline, a 64-bit perceptual hash, on the validation clips. Every clip is distorted once per training type, with a strength drawn from the ranges in the design file, and scored against the catalogue with its own film (a copy) and without it (not a copy). Writes `data/interim/detection/phash_validation.json`: average precision, ROC-AUC, precision at 1 and the share of copies found at the 5% false alarm threshold, per type, per film and on average, with intervals from resampled one-minute blocks, plus the same figures for undistorted clips as a reference; `phash_validation.npz` holds the clip scores. No test clip is read. `--dry-run` times one clip and prints no score.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |
@@ -263,7 +270,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  detect/           copy detection: source films, pre-registered design and frame extraction
+  detect/           copy detection: source films, design, frame extraction, distortions and evaluation
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```
