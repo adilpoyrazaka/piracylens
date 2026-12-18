@@ -244,6 +244,13 @@ Evaluates both backbones of the design file, EfficientNetB0 and ResNet50, with t
 The two commands above also report an extra check, added to the design file after the first validation results: how often the most similar catalogue frame of the clip's own film lies within 2 seconds of the instant the clip frame was taken. It tells finding the copied scene apart from recognising the style of a film, and changes no threshold, main metric or comparison rule.
 
 ```bash
+python -m piracylens.detect.pack_frames --dry-run
+python -m piracylens.detect.pack_frames training_frames.tar
+```
+
+Packs the frames that training reads into one uncompressed tar, for training on a machine with a GPU: `index.json` and the catalogue and clip frames of the training films, exactly as the index lists them. No frame of a validation or test film goes in, so a network trained elsewhere cannot see them. The tar also holds `training_pack.sha256`, one SHA-256 line per file, so the frames can be checked after unpacking with `sha256sum -c training_pack.sha256`. The same frames always give the same tar and hash. The command checks the index against the design file and the film manifest, reads the tar back file by file, never overwrites a pack, and writes nothing if a listed frame is missing. `--dry-run` counts the files and their size.
+
+```bash
 python -m piracylens.detect.train --dry-run
 python -m piracylens.detect.train --backbone ResNet50 --blocks 1
 ```
