@@ -258,6 +258,16 @@ python -m piracylens.detect.train --backbone ResNet50 --blocks 1
 Trains the last one or two blocks of a backbone with a triplet loss, on distorted clip frames of the training films only, by the rules of `models.training` in the design file. All candidates see the same distorted pictures in the same order. The command prints the loss and never scores a clip; it saves the network of the last round with a record of the run to `data/interim/detection_models/`, never overwrites a trained network, and saves nothing if the loss is not finite or the vectors collapse. A GPU is needed to finish in reasonable time. `--dry-run` times all four candidates, `--repeat 1` and `--repeat 2` train the chosen one again with other distortions and another order. Where the package cannot be installed, for example on Google Colab, it runs from source with `PYTHONPATH=src`; it stops if TensorFlow or Keras has another version than the design file.
 
 ```bash
+PYTHONPATH=src python -m piracylens.detect.colab_train \
+    --pack /content/drive/MyDrive/piracylens/piracylens_training_frames.tar \
+    --pack-sha256 <hash printed by pack_frames> \
+    --save /content/drive/MyDrive/piracylens/models \
+    --run ResNet50 1 1 --run ResNet50 1 2
+```
+
+Runs the training on a rented GPU such as Google Colab, from the repo checked out at the commit to be used, with the drive mounted. It copies the pack from the drive, checks its hash, unpacks it and checks every frame against the pack's own list; then it trains each `--run` (backbone, unfrozen blocks, repeat) with the training command in a process of its own and copies the network and its record back to the drive, checking the copy. A run already on the drive is checked and skipped, so an interrupted run is simply started again; a failed training stops before the next run and copies nothing of it. Runs outside the design file are refused before anything is unpacked. The trained networks are evaluated on the local machine only, in the locked environment.
+
+```bash
 python -m piracylens.detect.fine_tuned --dry-run
 python -m piracylens.detect.fine_tuned
 python -m piracylens.detect.fine_tuned --repeats
