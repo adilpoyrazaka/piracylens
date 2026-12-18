@@ -257,6 +257,14 @@ python -m piracylens.detect.train --backbone ResNet50 --blocks 1
 
 Trains the last one or two blocks of a backbone with a triplet loss, on distorted clip frames of the training films only, by the rules of `models.training` in the design file. All candidates see the same distorted pictures in the same order. The command prints the loss and never scores a clip; it saves the network of the last round with a record of the run to `data/interim/detection_models/`, never overwrites a trained network, and saves nothing if the loss is not finite or the vectors collapse. A GPU is needed to finish in reasonable time. `--dry-run` times all four candidates, `--repeat 1` and `--repeat 2` train the chosen one again with other distortions and another order. Where the package cannot be installed, for example on Google Colab, it runs from source with `PYTHONPATH=src`; it stops if TensorFlow or Keras has another version than the design file.
 
+```bash
+python -m piracylens.detect.fine_tuned --dry-run
+python -m piracylens.detect.fine_tuned
+python -m piracylens.detect.fine_tuned --repeats
+```
+
+Scores the four trained candidates on the validation clips with exactly the scoring of the frozen networks, with and without a PCA fitted on each network's own vectors of the training films' catalogue frames. Before a network is used, its file must have the hash in its training record, the record must name the current design file, and TensorFlow and Keras must be the design's versions. Every candidate is scored and saved first; then one is chosen by the rule of the design file, without PCA: the simplest candidate that is not clearly worse than the best, where clearly worse means that the whole interval of the best one's gain over it lies above zero. Each candidate's gain over the perceptual hash, over the frozen network and over the frozen version of its own backbone is reported beside it, with the moment check, and changes nothing; whether fine-tuning beats the frozen network is decided on the test set only. Writes `fine_tuned_<network>_<with or without PCA>_validation.json` and `.npz` and the choice in `fine_tuned_validation.json` to `data/interim/detection/`. It needs the stored scores of the perceptual hash and the frozen networks, and reads no test clip. `--repeats` scores the chosen network's two repeats to show the spread; they change neither the choice nor which version is tested. `--dry-run` checks every network and estimates the run time.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |
