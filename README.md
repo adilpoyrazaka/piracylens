@@ -241,7 +241,14 @@ python -m piracylens.detect.frozen_cnn
 
 Evaluates both backbones of the design file, EfficientNetB0 and ResNet50, with their ImageNet weights and no training, on the same distorted clips and with the same scoring as the perceptual hash. Whole frames are shrunk to 224×224 pixels, the averaged last features are compared by cosine similarity, and every figure is given with and without a PCA to 256 numbers that is fitted on catalogue frames of the training films only. Keras downloads the weights on first use (about 110 MB); the command stops if a weight file does not have the hash of the design file or if TensorFlow or Keras has another version. It needs the stored scores of the perceptual hash and also reports the gain in mean average precision over it, with an interval from the same resampled blocks. Writes `frozen_<backbone>_<with or without PCA>_validation.json` and `.npz` to `data/interim/detection/`, and `frozen_cnn_validation.json` with the backbone that is the frozen network in later comparisons. No test clip is read. `--dry-run` checks the weights, estimates the run time and prints no score.
 
-Both commands also report an extra check, added to the design file after the first validation results: how often the most similar catalogue frame of the clip's own film lies within 2 seconds of the instant the clip frame was taken. It tells finding the copied scene apart from recognising the style of a film, and changes no threshold, main metric or comparison rule.
+The two commands above also report an extra check, added to the design file after the first validation results: how often the most similar catalogue frame of the clip's own film lies within 2 seconds of the instant the clip frame was taken. It tells finding the copied scene apart from recognising the style of a film, and changes no threshold, main metric or comparison rule.
+
+```bash
+python -m piracylens.detect.train --dry-run
+python -m piracylens.detect.train --backbone ResNet50 --blocks 1
+```
+
+Trains the last one or two blocks of a backbone with a triplet loss, on distorted clip frames of the training films only, by the rules of `models.training` in the design file. All candidates see the same distorted pictures in the same order. The command prints the loss and never scores a clip; it saves the network of the last round with a record of the run to `data/interim/detection_models/`, never overwrites a trained network, and saves nothing if the loss is not finite or the vectors collapse. A GPU is needed to finish in reasonable time. `--dry-run` times all four candidates, `--repeat 1` and `--repeat 2` train the chosen one again with other distortions and another order. Where the package cannot be installed, for example on Google Colab, it runs from source with `PYTHONPATH=src`; it stops if TensorFlow or Keras has another version than the design file.
 
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 

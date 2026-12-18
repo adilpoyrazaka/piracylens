@@ -7,7 +7,7 @@ import yaml
 
 from piracylens.detect.cuts import Cut, CutListError, kept_seconds, load_cuts, parse_cuts
 from piracylens.detect.films import load_films
-from piracylens.detect.preregistration import DesignError, load_design
+from piracylens.detect.preregistration import load_design
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CUTS = REPO_ROOT / "configs" / "detection_cuts.yaml"
@@ -18,12 +18,10 @@ def _raw() -> dict:
     return yaml.safe_load(CUTS.read_text(encoding="utf-8"))
 
 
-def test_design_points_to_the_cut_list_and_allows_frames_only():
+def test_design_points_to_the_cut_list():
     design = load_design(REPO_ROOT / "configs" / "detection_preregistration.yaml", FILMS)
     assert REPO_ROOT / design.sampling["cuts_file"] == CUTS
     design.require("frames")
-    with pytest.raises(DesignError, match="cannot start training"):
-        design.require("training")
 
 
 def test_repo_list_cuts_the_credits_of_every_film():

@@ -97,7 +97,11 @@ distortions:
       gamma: [0.7, 1.5]
 
 # The backbone and the number of unfrozen blocks are chosen by the main metric
-# on validation. Ties go to fewer unfrozen blocks, then to the first backbone.
+# on validation, without PCA. The candidates are taken from the simplest up: fewer
+# unfrozen blocks first, then the order of the backbones. The first one that is not
+# clearly worse than the best is chosen; clearly worse means that the whole
+# interval of the best one's gain over it, on the same resampled blocks, lies
+# above zero.
 models:
   baselines: [phash, frozen_cnn]
   # The common 64-bit perceptual hash: the picture in grey at input_size squared,
@@ -106,6 +110,7 @@ models:
   perceptual_hash: {input_size: 32, hash_size: 8}
   backbones: [EfficientNetB0, ResNet50]
   unfrozen_blocks: [1, 2]
+  choice: simplest_not_clearly_worse
   loss: triplet
   with_and_without_pca: true
   # These rules hold for the frozen and the fine-tuned networks alike, so that a
@@ -138,7 +143,45 @@ models:
       ResNet50: 4d473c1dd8becc155b73f8504c6f6626
     # Training on a GPU elsewhere must use the same versions.
     versions: {tensorflow: 2.21.0, keras: 3.15.1}
-  training: null
+  # Every value is common practice or judgment; none was tried on validation. A
+  # setting may change only for a technical failure, before any trained network has
+  # been scored on validation, with a dated line in the change log.
+  training:
+    # Every clip frame of the training films, distorted, is paired once per round
+    # with the right frame: the catalogue frame of its film nearest in time, at most
+    # right_frame_within_s away (the earlier of two). Pairs are shuffled in every
+    # round; the few left over after the last full step are not used in that round.
+    pairs_per_step: 32
+    right_frame_within_s: 1
+    # Wrong frames are the other catalogue frames of the step, from another film or
+    # at least same_film_gap_s from the distorted frame. Used is the most similar one
+    # among those less similar than the right frame by less than the margin (cosine
+    # similarity). Pairs without such a frame do not count in the step's mean loss.
+    wrong_frame: semi_hard
+    same_film_gap_s: 10
+    margin: 0.1
+    # One of the training types per frame, with a new strength in every round, from
+    # the ranges above. The test-only types are never used.
+    distortion: one_training_type_per_frame
+    # All candidates see the same pictures in the same order. The chosen one is
+    # trained again this many times with other distortions and another order, to
+    # show the spread on validation; the first version is the one that is tested.
+    repeats_of_chosen: 2
+    # The layers trained with one unfrozen block, then those added with two.
+    last_blocks:
+      EfficientNetB0: [[block7a, top], [block6d]]
+      ResNet50: [[conv5_block3], [conv5_block2]]
+    # Vectors are computed in training as in use: batch normalization stays as
+    # learned on ImageNet, and dropout is off.
+    batch_normalization: frozen
+    dropout: false
+    optimizer: adam
+    learning_rate: 0.00001
+    rounds: 20
+    kept: last_round
+    # Failed if a loss is not a finite number, or if undistorted frames of different
+    # training films end up with at least this mean similarity.
+    collapsed_at_similarity: 0.95
 
 # The catalogue holds the undistorted frames of all films. A clip's score for a
 # film is the mean, over the clip's frames, of the best similarity to any frame
@@ -284,3 +327,11 @@ change_log:
       frozen networks had been scored on validation and the better network had
       reached a mean average precision of 0.998. None of its own figures had been
       computed. No network had been trained and no test clip had been scored.
+  - date: 2026-12-18
+    change: >-
+      models.training filled. The choice between the trained candidates no longer
+      goes to the highest value alone but to the simplest candidate that is not
+      clearly worse, because the frozen networks had come so close to 1 on
+      validation that the order of the candidates could be chance. All figures of
+      the baselines and of the moment check on validation had been seen; no network
+      had been trained and no test clip had been scored.

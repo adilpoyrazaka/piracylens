@@ -27,7 +27,6 @@ def _raw() -> dict:
 def _filled() -> dict:
     data = _raw()
     data["sampling"]["cuts_file"] = "configs/cuts.yaml"
-    data["models"]["training"] = {"epochs": 1}
     return data
 
 
@@ -215,12 +214,48 @@ def test_outside_test_and_its_rules_come_together(field, value):
         parse_design(data, FILMS)
 
 
-def test_repo_design_allows_the_baselines_but_not_training():
+def test_repo_design_allows_every_step():
     design = load_design(DESIGN, FILMS)
     design.require("perceptual_hash")
     design.require("frozen_cnn")
-    with pytest.raises(DesignError, match="models.training"):
-        design.require("training")
+    design.require("training")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("pairs_per_step", 0, "positive integer"),
+        ("rounds", 2.5, "positive integer"),
+        ("repeats_of_chosen", -1, "positive integer"),
+        ("margin", 0, "between 0 and 1"),
+        ("learning_rate", 1, "between 0 and 1"),
+        ("collapsed_at_similarity", 1.5, "between 0 and 1"),
+        ("wrong_frame", "hardest", "wrong_frame must be"),
+        ("distortion", "all_types", "distortion must be"),
+        ("batch_normalization", "trained", "batch_normalization must be"),
+        ("dropout", 0, "dropout must be"),
+        ("optimizer", "sgd", "optimizer must be"),
+        ("kept", "best_round", "kept must be"),
+        ("same_film_gap_s", 1, "more than right_frame_within_s"),
+        ("last_blocks", {"ResNet50": [["a"], ["b"]]}, "missing fields"),
+        ("last_blocks", {"ResNet50": [["a"]], "EfficientNetB0": [["a"], ["b"]]}, "one entry per"),
+        ("last_blocks", {"ResNet50": [["a"], []], "EfficientNetB0": [["a"], ["b"]]}, "distinct"),
+        ("last_blocks", {"ResNet50": [["a"], ["a"]], "EfficientNetB0": [["a"], ["b"]]}, "distinct"),
+        ("extra", 1, "unexpected fields"),
+    ],
+)
+def test_invalid_training_rules_are_rejected(field, value, message):
+    data = _raw()
+    data["models"]["training"][field] = value
+    with pytest.raises(DesignError, match=message):
+        parse_design(data, FILMS)
+
+
+def test_the_rule_for_choosing_a_candidate_is_fixed():
+    data = _raw()
+    data["models"]["choice"] = "highest"
+    with pytest.raises(DesignError, match="choice must be"):
+        parse_design(data, FILMS)
 
 
 @pytest.mark.parametrize(

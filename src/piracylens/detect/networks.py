@@ -39,12 +39,20 @@ def prepare(image: np.ndarray, input_size: int) -> np.ndarray:
     return cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
 
 
+def prepare_colours(name: str, pictures: np.ndarray) -> np.ndarray:
+    """Turn prepared pictures into the numbers a backbone expects."""
+    from keras import applications
+
+    modules = {"EfficientNetB0": applications.efficientnet, "ResNet50": applications.resnet50}
+    # A copy, because the preparation of some backbones changes its input.
+    return modules[name].preprocess_input(np.array(pictures, dtype=np.float32))
+
+
 def build_backbone(name: str, input_size: int, weights: str | None) -> tuple[Any, Network]:
     """Return the Keras model of a backbone and the function that applies it to pictures."""
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     from keras import applications
 
-    modules = {"EfficientNetB0": applications.efficientnet, "ResNet50": applications.resnet50}
     model = getattr(applications, name)(
         weights=weights,
         include_top=False,
@@ -52,11 +60,9 @@ def build_backbone(name: str, input_size: int, weights: str | None) -> tuple[Any
         input_shape=(input_size, input_size, 3),
     )
     model.trainable = False
-    colours = modules[name].preprocess_input
 
     def apply(pictures: np.ndarray) -> np.ndarray:
-        # A copy, because the preparation of some backbones changes its input.
-        return model.predict_on_batch(colours(np.array(pictures, dtype=np.float32)))
+        return model.predict_on_batch(prepare_colours(name, pictures))
 
     return model, apply
 
@@ -81,16 +87,21 @@ def check_weights(path: Path, expected_md5: str) -> None:
         raise NetworkError(f"{path.name} has the hash {found}, the design lists {expected_md5}")
 
 
-def load_frozen(name: str, rules: Mapping[str, Any]) -> Network:
+def load_pretrained(name: str, rules: Mapping[str, Any]) -> tuple[Any, Network]:
     """Return a backbone with its ImageNet weights, downloaded by Keras on first use."""
     check_versions(rules)
     try:
-        _, network = build_backbone(name, rules["input_size"], "imagenet")
+        model, network = build_backbone(name, rules["input_size"], "imagenet")
     except Exception as error:  # Keras raises a bare Exception when a download fails.
         raise NetworkError(f"the weights of {name} could not be loaded: {error}") from error
     folder = Path(os.environ.get("KERAS_HOME") or Path.home() / ".keras") / "models"
     check_weights(folder / WEIGHT_FILES[name], rules["weights_md5"][name])
-    return network
+    return model, network
+
+
+def load_frozen(name: str, rules: Mapping[str, Any]) -> Network:
+    """Return the function that applies a backbone with its ImageNet weights."""
+    return load_pretrained(name, rules)[1]
 
 
 def to_unit_length(vectors: np.ndarray) -> np.ndarray:

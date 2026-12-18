@@ -58,6 +58,25 @@ _NETWORKS_FIXED: Mapping[str, Any] = {
 }
 _NETWORKS = frozenset({"input_size", "pca_components", "weights_md5", "versions", *_NETWORKS_FIXED})
 
+# Choices the code of the training relies on.
+_TRAINING_FIXED: Mapping[str, Any] = {
+    "wrong_frame": "semi_hard",
+    "distortion": "one_training_type_per_frame",
+    "batch_normalization": "frozen",
+    "dropout": False,
+    "optimizer": "adam",
+    "kept": "last_round",
+}
+_TRAINING_WHOLE = (
+    "pairs_per_step",
+    "right_frame_within_s",
+    "same_film_gap_s",
+    "repeats_of_chosen",
+    "rounds",
+)
+_TRAINING_SHARES = ("margin", "learning_rate", "collapsed_at_similarity")
+_TRAINING = frozenset({"last_blocks", *_TRAINING_FIXED, *_TRAINING_WHOLE, *_TRAINING_SHARES})
+
 # The outside test whose rules are written down, and the choices its code relies on.
 OUTSIDE_TEST = "vsc22"
 _OUTSIDE_FIXED: Mapping[str, Any] = {
@@ -115,6 +134,7 @@ _SCHEMA: Mapping[str, frozenset[str]] = {
             "perceptual_hash",
             "backbones",
             "unfrozen_blocks",
+            "choice",
             "loss",
             "with_and_without_pca",
             "networks",
@@ -268,7 +288,10 @@ def parse_design(data: Any, films: Iterable[Film]) -> Design:
         or any(type(b) is not int or b < 1 for b in blocks)
     ):
         raise DesignError("models.unfrozen_blocks must list positive integers")
+    _fixed(models, {"choice": "simplest_not_clearly_worse"}, "models")
     _networks(models)
+    if models["training"] is not None:
+        _training(models)
 
     extras = sections["extras"]
     _positive_int(extras, "grad_cam_clips", "extras")
@@ -366,6 +389,29 @@ def _networks(models: Mapping[str, Any]) -> None:
     for name, version in versions.items():
         if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise DesignError(f"{where}.versions.{name} must be a full version")
+
+
+def _training(models: Mapping[str, Any]) -> None:
+    where = "models.training"
+    rules = _mapping(models["training"], _TRAINING, where)
+    _fixed(rules, _TRAINING_FIXED, where)
+    for field in _TRAINING_WHOLE:
+        _positive_int(rules, field, where)
+    for field in _TRAINING_SHARES:
+        _share(rules, field, where)
+    if rules["same_film_gap_s"] <= rules["right_frame_within_s"]:
+        raise DesignError(f"{where}.same_film_gap_s must be more than right_frame_within_s")
+    blocks = _mapping(rules["last_blocks"], frozenset(models["backbones"]), f"{where}.last_blocks")
+    for name, steps in blocks.items():
+        if not isinstance(steps, list) or len(steps) != max(models["unfrozen_blocks"]):
+            raise DesignError(f"{where}.last_blocks.{name} must list one entry per unfrozen block")
+        names = [layer for step in steps if isinstance(step, list) for layer in step]
+        if (
+            not all(isinstance(step, list) and step for step in steps)
+            or not all(isinstance(layer, str) and layer for layer in names)
+            or len(set(names)) != len(names)
+        ):
+            raise DesignError(f"{where}.last_blocks.{name} must hold lists of distinct names")
 
 
 def _outside_test(extras: Mapping[str, Any], clip_seconds: int, baselines: list[str]) -> None:
