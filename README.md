@@ -267,6 +267,15 @@ PYTHONPATH=src python -m piracylens.detect.colab_train \
 
 Runs the training on a rented GPU such as Google Colab, from the repo checked out at the commit to be used, with the drive mounted. It copies the pack from the drive, checks its hash, unpacks it and checks every frame against the pack's own list; then it trains each `--run` (backbone, unfrozen blocks, repeat) with the training command in a process of its own and copies the network and its record back to the drive, checking the copy. A run already on the drive is checked and skipped, so an interrupted run is simply started again; a failed training stops before the next run and copies nothing of it. Runs outside the design file are refused before anything is unpacked. The trained networks are evaluated on the local machine only, in the locked environment.
 
+The GPU machine needs the TensorFlow and Keras versions of the design file; the training stops if they differ. Google Colab changes its own versions over time. On 2026-12-22 it had TensorFlow 2.22.0, and these lines, run in the same shell before the command above, installed the right versions with their CUDA libraries:
+
+```bash
+pip install "tensorflow[and-cuda]==2.21.0" "keras==3.15.1"
+export LD_LIBRARY_PATH="$(python -c "import glob, os, site; print(':'.join(sorted(d for p in site.getsitepackages() for d in glob.glob(os.path.join(p, 'nvidia', '*', 'lib')))))"):${LD_LIBRARY_PATH:-}"
+```
+
+Every new Colab runtime needs them again. Before a long run, check that the training prints the name of the GPU (for example `on Tesla T4`) and not the CPU.
+
 ```bash
 python -m piracylens.detect.fine_tuned --dry-run
 python -m piracylens.detect.fine_tuned
