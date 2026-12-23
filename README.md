@@ -291,6 +291,12 @@ python -m piracylens.detect.single_reading
 
 Reads the test films, once. The rules are in `configs/detection_test_reading.yaml`, committed before this command was written: the perceptual hash, the frozen network and the chosen fine-tuned network are read, each with the threshold stored with its validation result, and one figure decides whether fine-tuning beats the frozen network. The command first scores the validation clips again with every model and stops, with no test clip opened, unless the stored scores come out. The scores of all models on the test clips are then saved together to `data/interim/detection/test_reading_scores.npz` before any figure is computed. From then on no clip is scored again; if the report fails, running the command again makes it from the saved scores. Writes `data/interim/detection/test_reading.json`: the verdict, and beside it the figures of every model per group of distortion types, per type and per film, with the live-action film on its own, the gains and the moment check. Once that file exists, the command refuses to run. `--dry-run` checks the inputs, estimates the time of the networks and opens no test clip.
 
+```bash
+python -m piracylens.detect.grad_cam
+```
+
+Shows which parts of a picture the frozen and the fine-tuned network used, as heat maps (Grad-CAM) of 20 test clips drawn by the seed of the design, two for each distortion type. The rules are in `configs/detection_grad_cam.yaml`, committed before any map was made. Each map explains the similarity of the clip's middle frame to the catalogue frame the network ranks first, right or wrong, and its 49 cells add up to that similarity; the command stops if they do not. It runs only after the test films were read, computes no metric and changes no result. Writes two sheets of pictures and `grad_cam.json` to `data/interim/detection/grad_cam/`. The sheets are for local use: they include the live-action film, whose actors keep their portrait rights.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |

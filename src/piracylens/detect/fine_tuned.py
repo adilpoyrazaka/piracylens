@@ -77,8 +77,8 @@ def candidates(design: Any) -> list[Candidate]:
     return [(b, n) for n in design.models["unfrozen_blocks"] for b in design.models["backbones"]]
 
 
-def load_trained(backbone: str, blocks: int, repeat: int, design: Any) -> Network:
-    """Return a trained network after checking it is the file its training recorded."""
+def load_trained_model(backbone: str, blocks: int, repeat: int, design: Any) -> Any:
+    """Return a trained Keras model after checking it is the file its training recorded."""
     name = model_name(backbone, blocks, repeat)
     path, record_path = MODELS / f"{name}.keras", MODELS / f"{name}.json"
     if not path.exists() or not record_path.exists():
@@ -98,7 +98,12 @@ def load_trained(backbone: str, blocks: int, repeat: int, design: Any) -> Networ
     check_versions(design.models["networks"])
     import keras
 
-    model = keras.saving.load_model(path, compile=False)
+    return keras.saving.load_model(path, compile=False)
+
+
+def load_trained(backbone: str, blocks: int, repeat: int, design: Any) -> Network:
+    """Return the function that applies a trained network to prepared pictures."""
+    model = load_trained_model(backbone, blocks, repeat, design)
 
     def apply(pictures: np.ndarray) -> np.ndarray:
         return model.predict_on_batch(prepare_colours(backbone, pictures))
