@@ -1,0 +1,67 @@
+# Rules of the single reading of the test films, fixed before any test clip was
+# scored. They make the study's design, configs/detection_preregistration.yaml,
+# exact where it left room and change nothing in it. They stand in a file of their
+# own because a trained network is accepted only with the design file it was trained
+# under. Values are judgment unless a comment says otherwise.
+fixed_on: 2026-12-23
+
+# The design file these rules belong to; the reading refuses any other.
+design_sha256: f240174449640a2b9238babab22caf1cd1ad638651a3f5a2e126559ee868e6a0
+
+# Read: the perceptual hash, the better frozen network and the chosen fine-tuned
+# network. Networks are read with and without PCA; the comparison uses those without.
+# Not read: the other frozen network, the trained candidates that were not chosen and
+# the repeats of the chosen one, so that no other winner can be picked afterwards.
+models:
+  perceptual_hash: phash
+  frozen_network: ResNet50
+  fine_tuned_network: {backbone: ResNet50, unfrozen_blocks: 1, repeat: 0}
+  with_and_without_pca: true
+
+# Every model keeps the threshold stored with its validation result, for all
+# distortion types, also those it has never seen. No threshold is set on test films.
+# False alarms are reported as measured, even where they exceed the validation rate.
+threshold: stored_with_validation_result
+
+# One figure decides: how much higher the mean average precision of the fine-tuned
+# network is than that of the frozen one, over all distortion types, without PCA,
+# with the interval of the design file.
+verdict:
+  figure: gain_in_mean_average_precision
+  first: fine_tuned_network
+  second: frozen_network
+  types: all
+  with_pca: false
+  interval_above_zero: beats_frozen
+  interval_below_zero: worse_than_frozen
+  otherwise: no_difference_shown
+
+# Reported beside it, as description; none of it changes the verdict. Metrics and
+# gains are given for each group of types and for each film. The live-action film
+# gets intervals of its own. Both networks are also compared with the perceptual hash.
+reported:
+  type_groups: [all, training, test_only]
+  per_type: true
+  per_film: true
+  undistorted_reference: true
+  moment_check: true
+  live_action_film: tears-of-steel
+  gains_over_perceptual_hash: true
+
+# Before any test clip is opened, the same code scores the validation clips again
+# with every model. The reading stops unless each clip's score for each film agrees
+# with the stored one within this tolerance, which only leaves room for rounding.
+validation_check:
+  score_tolerance: 0.0001
+
+# The clip scores of all models are saved together, before any figure is computed or
+# printed. A run that breaks off earlier may start again from the beginning. Once the
+# scores exist, clips are never scored again: the report is computed from the saved
+# scores, and that step alone may be repeated. Nothing runs once a report exists.
+reading:
+  saved_first: clip_scores_of_all_models
+  after_scores_exist: report_only
+  after_report_exists: refuse
+  decimals_of_gains: 6
+
+change_log: []
