@@ -297,6 +297,13 @@ python -m piracylens.detect.grad_cam
 
 Shows which parts of a picture the frozen and the fine-tuned network used, as heat maps (Grad-CAM) of 20 test clips drawn by the seed of the design, two for each distortion type. The rules are in `configs/detection_grad_cam.yaml`, committed before any map was made. Each map explains the similarity of the clip's middle frame to the catalogue frame the network ranks first, right or wrong, and its 49 cells add up to that similarity; the command stops if they do not. It runs only after the test films were read, computes no metric and changes no result. Writes two sheets of pictures and `grad_cam.json` to `data/interim/detection/grad_cam/`. The sheets are for local use: they include the live-action film, whose actors keep their portrait rights.
 
+```bash
+python -m piracylens.detect.outside_videos --dry-run
+python -m piracylens.detect.outside_videos --license-accepted
+```
+
+Downloads the videos of the outside test, which asks whether the results carry over to videos from real cameras: part of the test queries of Meta's Video Similarity Challenge (VSC2022) and the reference videos they were copied from. The design file fixed the choice before any network was run: every query with exactly one copied part of at least 11 seconds. The dataset has its own [license agreement](https://www.drivendata.org/competitions/219/competition-meta-vsc-desc-open/page/770/); read it before you download, and pass `--license-accepted` only if you accept it. The address list `vsc_url_list.txt` and the test ground truth from the [dataset page](https://github.com/facebookresearch/vsc2022/blob/main/docs/dataset.md) must already be in `data/raw/vsc22/`. A video that cannot be fetched or read in three attempts is left out with its clip and reported. The command can be stopped and run again; it continues where it stopped. The videos are for local use only: no video, picture or uploader name from the dataset enters this repository.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |
