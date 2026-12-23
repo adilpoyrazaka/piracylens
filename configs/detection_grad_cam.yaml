@@ -1,0 +1,37 @@
+# Rules of the heat maps (Grad-CAM) of the copy detection networks, fixed before any
+# map was made and after the test films were read. The maps only describe: they
+# compute no metric and change neither the verdict nor a threshold. The design file,
+# configs/detection_preregistration.yaml, gives the number of clips and the seed.
+fixed_on: 2026-12-23
+
+# The clips are drawn once from all test clips, without replacement. Every distortion
+# type is given to the same number of them, by the same seed. Of each clip the middle
+# frame is shown. No clip is replaced, and all are kept, whatever they show.
+clips:
+  drawn_from: test
+  types: every_type_equally_often
+  frame: middle
+
+# The two networks of the test reading, without PCA, side by side.
+networks: [frozen_network, fine_tuned_network]
+
+# A map explains the similarity of the picture to the catalogue frame its network
+# ranks first, also where that frame belongs to another film. The gradient is taken
+# of the product with that frame's vector before the picture's own vector is scaled
+# to length one: the gradient of the scaled product cancels out over the picture and
+# would show relative differences only. Divided by that length, the cells of a map
+# add up to the similarity.
+map:
+  layer: conv5_block3_out
+  explained: similarity_to_first_ranked_catalogue_frame
+  gradient_of: product_before_scaling
+  cells_add_up_to: similarity
+  colour_scale: shared_by_both_networks_per_picture
+
+# The sheets stay outside the repository. A public version leaves out the
+# live-action film, whose actors keep their portrait rights, and names the credits.
+publishing:
+  sheets_in_repository: false
+  left_out_in_public: [tears-of-steel]
+
+change_log: []
