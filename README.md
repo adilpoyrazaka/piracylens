@@ -304,6 +304,13 @@ python -m piracylens.detect.outside_videos --license-accepted
 
 Downloads the videos of the outside test, which asks whether the results carry over to videos from real cameras: part of the test queries of Meta's Video Similarity Challenge (VSC2022) and the reference videos they were copied from. The design file fixed the choice before any network was run: every query with exactly one copied part of at least 11 seconds. The dataset has its own [license agreement](https://www.drivendata.org/competitions/219/competition-meta-vsc-desc-open/page/770/); read it before you download, and pass `--license-accepted` only if you accept it. The address list `vsc_url_list.txt` and the test ground truth from the [dataset page](https://github.com/facebookresearch/vsc2022/blob/main/docs/dataset.md) must already be in `data/raw/vsc22/`. A video that cannot be fetched or read in three attempts is left out with its clip and reported. The command can be stopped and run again; it continues where it stopped. The videos are for local use only: no video, picture or uploader name from the dataset enters this repository.
 
+```bash
+python -m piracylens.detect.outside_frames --dry-run
+python -m piracylens.detect.outside_frames
+```
+
+Extracts the frames of the outside test into `data/interim/outside_frames/`: for every query ten frames, one second apart, from a random place inside its copied part, and for every reference the frame at each whole second. Flat frames are dropped, and a video that ends early gives the frames that can be read. A clip with fewer than five frames, or whose reference has none, is left out and reported. The details are in `configs/detection_outside_reading.yaml`, committed before any of these pictures was opened. No model is loaded, and the command refuses to run again once the frames exist, so the clips are settled before anything is scored.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |
