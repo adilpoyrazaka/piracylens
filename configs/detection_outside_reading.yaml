@@ -1,0 +1,59 @@
+# Details of the outside test, fixed after the test films were read and before any
+# picture of the outside set was opened or scored by a model. The rules are in
+# configs/detection_preregistration.yaml (extras.outside_settings); this file makes
+# them exact where they left room and changes nothing in them. It stands apart
+# because a trained network is accepted only with the design file it was trained
+# under. Values are judgment unless a comment says otherwise.
+fixed_on: 2026-12-24
+
+# The files these details belong to, by SHA-256: the design, the record of the
+# downloaded videos and the result on the test films.
+design_sha256: f240174449640a2b9238babab22caf1cd1ad638651a3f5a2e126559ee868e6a0
+videos_sha256: bcb0f12a7eb7d96d3e49e9d3f5adf37b8a54ce8c60c108c29043bd2bf571de56
+test_reading_sha256: 63c069e7050de7cb5a54fa26f01d3839a486067e48274135e42d8bba206c7b96
+
+# A clip starts at a random instant, drawn for each query from the seed, and has one
+# frame per second from there. The random start already sets it off against the
+# catalogue, so there is no further shift. References give the frame at every whole
+# second; nobody looks through them, so no title or logo is cut. Flat frames are
+# dropped from both, and frames are stored as in the study. A video that ends
+# earlier than it states gives the frames that can be read. A clip with fewer frames
+# than sampling.min_clip_frames, or whose reference has none, is left out and counted.
+frames:
+  clip_start: random_per_query
+  extra_shift: false
+  reference_cuts: none
+  unreadable_frames: skipped
+
+# Frames are extracted by a command that loads no model. The clips are final then,
+# and later steps refuse any other set of frames.
+order: frames_before_models
+
+# The matched catalogue takes the references in one random order from the seed and is
+# drawn once. It counts the frames that were kept.
+matched_catalogue_draws: 1
+
+# Every clip has a reference of its own (measured), so whole clips are resampled. The
+# catalogue stays fixed.
+resampled: clips_with_their_reference
+
+# The figures of the fine-tuned network on the test films, unrounded, from the file
+# named above. An interval that only touches the figure is no clear drop.
+verdict:
+  clear_drop: interval_wholly_on_the_worse_side
+  touching: no_clear_drop
+
+# Reported beside the verdict, as description: the other two models, the second
+# catalogue and the gain of the fine-tuned over the frozen network. The moment check
+# belongs to the study's own films and is not made here.
+reported: [baselines, all_references, gain_over_frozen_network]
+
+# As on the test films: the stored validation scores must come out again before any
+# model sees an outside clip, all scores are saved before any figure is computed,
+# and nothing runs once a report exists.
+reading:
+  validation_reproduced_first: true
+  saved_first: clip_scores_of_all_models
+  after_report_exists: refuse
+
+change_log: []
