@@ -56,4 +56,15 @@ reading:
   saved_first: clip_scores_of_all_models
   after_report_exists: refuse
 
-change_log: []
+change_log:
+  - date: 2026-12-24
+    change: >-
+      After the reading. The outside test showed a clear drop, for which the design
+      file asks that live-action films be added. They are not added now; this departs
+      from the design and changes no result. Reasons: the frozen network learned from
+      real photographs and drops too (copies found 0.830 on the test films, 0.645
+      here), so missing live-action films are probably not the main cause; the data
+      cannot tell camera footage from unknown edits as the cause; and both test sets
+      have been read, so a changed network would need new test films. Live-action
+      films are future work, and the drop is reported beside the result on the test
+      films.
