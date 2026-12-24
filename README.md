@@ -311,6 +311,13 @@ python -m piracylens.detect.outside_frames
 
 Extracts the frames of the outside test into `data/interim/outside_frames/`: for every query ten frames, one second apart, from a random place inside its copied part, and for every reference the frame at each whole second. Flat frames are dropped, and a video that ends early gives the frames that can be read. A clip with fewer than five frames, or whose reference has none, is left out and reported. The details are in `configs/detection_outside_reading.yaml`, committed before any of these pictures was opened. No model is loaded, and the command refuses to run again once the frames exist, so the clips are settled before anything is scored.
 
+```bash
+python -m piracylens.detect.outside_reading --dry-run
+python -m piracylens.detect.outside_reading
+```
+
+Scores the outside test, once, with the perceptual hash, the frozen network and the fine-tuned network, each at the threshold stored with its validation result. As with the test films, the stored validation scores must come out again first, all scores are saved before any figure is computed, and the command refuses to run once `data/interim/detection/outside_reading.json` exists. The main result searches each clip among about as many reference frames as the study's own catalogue has; a second one searches all references. One question is decided: whether the fine-tuned network finds clearly fewer copies, or raises clearly more false alarms, than on the test films. Everything else is description. The dataset does not say which edit a copy has, so there is one average precision, which cannot be compared with the mean over distortion types on the test films.
+
 Credits (Creative Commons Attribution; no version is given where only the video site's label states the license):
 
 | Film | License | Credit |

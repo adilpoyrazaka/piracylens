@@ -278,27 +278,44 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _read_test_films(rules: ReadingRules, design: Design, begin: float) -> SavedReading:
+@dataclass(frozen=True)
+class Reproduced:
+    """What is ready once the stored validation scores have come out again."""
+
+    films: Mapping[str, Any]
+    frames: Catalogue
+    networks: Mapping[str, Network]
+    models: Models
+    thresholds: Mapping[str, float]
+
+
+def reproduce_validation(
+    rules: ReadingRules, design: Design, begin: float, unopened: str
+) -> Reproduced:
+    """Score the validation clips again; stop unless every stored score comes out."""
     films, frames, networks = _inputs(rules, design)
     versions = (UNDISTORTED, *design.distortions["training"])
     clips = _clips(films, design.split.validation)
     table = _table(frames, clips)
     stored, thresholds = _stored_validation(rules, design, table, versions)
-
-    def done(what: str) -> None:
-        print(f"{what}: {time.perf_counter() - begin:.0f} s", flush=True)
-
     models = Models(networks, _catalogue_pictures(frames, design), frames.in_training, design)
-    done("catalogue ready")
+    print(f"catalogue ready: {time.perf_counter() - begin:.0f} s", flush=True)
     pictures = _clip_pictures(clips, versions, design)
     scores, _ = score_clips(models, models.vectors(pictures), pictures.lengths, versions, frames)
     differences = {name: largest_difference(scores[name], stored[name]) for name in MODELS}
     for name, difference in differences.items():
         print(f"validation, {name}: largest difference from the stored scores {difference:.2e}")
     if not all(d <= rules.score_tolerance for d in differences.values()):
-        raise EvaluationError(
-            "the stored validation scores were not reproduced; no test clip was opened"
-        )
+        raise EvaluationError(f"the stored validation scores were not reproduced; no {unopened}")
+    return Reproduced(films, frames, networks, models, thresholds)
+
+
+def _read_test_films(rules: ReadingRules, design: Design, begin: float) -> SavedReading:
+    def done(what: str) -> None:
+        print(f"{what}: {time.perf_counter() - begin:.0f} s", flush=True)
+
+    ready = reproduce_validation(rules, design, begin, "test clip was opened")
+    films, frames, models = ready.films, ready.frames, ready.models
     done("validation scores reproduced, now the test clips are opened")
 
     clips = _clips(films, design.split.test)
@@ -310,7 +327,7 @@ def _read_test_films(rules: ReadingRules, design: Design, begin: float) -> Saved
     tolerance_s = design.moment_check["tolerance_s"]
     moments = find_moments(models, vectors, lengths, clips, versions, frames, tolerance_s)
     done("test clips scored")
-    return SavedReading(_table(frames, clips), scores, moments, thresholds, search_ms)
+    return SavedReading(_table(frames, clips), scores, moments, ready.thresholds, search_ms)
 
 
 def _inputs(
@@ -404,12 +421,22 @@ def _clip_pictures(clips: Clips, versions: Sequence[str], design: Design) -> Pic
     )
 
 
-def _dry_run(rules: ReadingRules, design: Design) -> int:
+def check_inputs(
+    rules: ReadingRules, design: Design
+) -> tuple[dict[str, Any], Catalogue, dict[str, Network]]:
+    """Load what validation is scored with and make sure that it fits together."""
     films, frames, networks = _inputs(rules, design)
     versions = (UNDISTORTED, *design.distortions["training"])
     clips = _clips(films, design.split.validation)
     _stored_validation(rules, design, _table(frames, clips), versions)
     print("networks, stored validation results and rules fit together")
+    return films, frames, networks
+
+
+def _dry_run(rules: ReadingRules, design: Design) -> int:
+    films, frames, networks = check_inputs(rules, design)
+    versions = (UNDISTORTED, *design.distortions["training"])
+    clips = _clips(films, design.split.validation)
 
     def count(film_ids: Sequence[str], types: int) -> int:
         return sum(len(clip["seconds"]) for _, clip in _clips(films, film_ids)) * (types + 1)
