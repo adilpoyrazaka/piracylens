@@ -217,6 +217,14 @@ python -m piracylens.forecast.series
 
 Reads the pre-registered forecast design in `configs/forecast_preregistration.yaml` and the scoped requests from step 6, and writes `data/interim/forecast_series.parquet`: requests per whole week (Monday start, UTC) for the in-scope total, the total without the largest owner, the total without the Russian market and the owner groups picked by the rule in the design file. Empty weeks count as zero from a series' first request onward. Requests filed after the validation period are filtered out when the table is read, so the test weeks reach neither the file nor the printout. The command makes no forecast.
 
+### 15. Score the forecast baselines
+
+```bash
+python -m piracylens.forecast.evaluate
+```
+
+Forecasts every validation week one to four weeks ahead with the three baselines of the design file (repeat the last week, the same week last year, the mean of the last four weeks), using only the weeks known at each point, and writes `data/interim/forecast/validation_baselines.json`. The score is the mean absolute error divided by that of repeating the last week; gains come with an interval from resampled blocks of weeks. The best baseline on the in-scope total is the one later models have to beat. The test weeks are not in the series file of step 14 and cannot be scored here.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -364,7 +372,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
-  forecast/         weekly request forecast: pre-registered design and series
+  forecast/         weekly request forecast: pre-registered design, series, baselines and scoring
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```
