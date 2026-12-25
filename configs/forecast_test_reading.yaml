@@ -1,0 +1,74 @@
+# Rules of the single reading of the test weeks, fixed before any test week was read.
+# They make the forecast design, configs/forecast_preregistration.yaml, exact where it left
+# room and change nothing in it. They stand in a file of their own because the stored
+# validation results are tied to the design file they were made with. Values are judgment
+# unless a comment says otherwise.
+fixed_on: "2026-12-25"
+
+# The design file these rules belong to; the reading refuses any other.
+design_sha256: 98b04ba1c69a00fc3e548f9aeb20fc84b4f820e750766ec95cde97deaea99e93
+
+# The settings chosen on the validation weeks. Nothing is chosen on test weeks: the owner
+# groups and the first week of every series also stay as they were on validation. The LSTM's
+# forecasts are averaged over the seeds of the design.
+models:
+  lstm: {units: 32, input_weeks: 26}
+  prophet: {yearly_seasonality: false, changepoint_prior_scale: 0.5}
+
+# One figure decides, so there is one chance to win: how much lower the mean absolute error
+# of the LSTM is than that of the best validation baseline, on the in-scope total, over all
+# test weeks and all four weeks ahead, with the interval of the design file. It had the
+# lowest error on validation, but no clear lead there. An interval that touches zero shows
+# no difference. Unrounded values decide.
+verdict:
+  model: lstm
+  baseline: mean_last_4_weeks
+  series: all
+  weeks: all_test_weeks
+  horizons: averaged
+  interval_above_zero: beats_baseline
+  interval_below_zero: worse_than_baseline
+  otherwise: no_difference_shown
+
+# The refit rhythm of the design starts again with the first test forecast, as it did on
+# validation. The first training knows the weeks up to this one, and both numbers follow from
+# the design.
+lstm_trainings: {first_known_until_week: "2025-06-09", count: 6}
+
+# Reported beside the verdict, as description; none of it changes the verdict, and none of it
+# is called a win. The years get no intervals, because the 26 test weeks of 2025 are only
+# about three blocks.
+reported:
+  models: [last_week, same_week_last_year, mean_last_4_weeks, prophet, lstm]
+  series: all_series_of_the_design
+  intervals_of_gains_over_baseline: all_test_weeks_only
+  per_horizon: true
+  per_year_of_monday: true
+  # Both models again on the same test weeks with training from the earlier start of the
+  # design, in the same reading: the error and its change from the main run, no intervals.
+  long_history_models: [prophet, lstm]
+
+# A series that falls silent during the test is kept, its empty weeks count as zero. The
+# percentage error of a total with an empty week is left blank.
+empty_weeks:
+  silent_series: kept_as_zeros
+  percentage_error: blank
+
+# Before any test week is read, the same code makes the validation forecasts again with the
+# baselines and both chosen models. The reading stops unless every stored forecast, and for
+# the baselines every stored error, is met within this many requests. The series rebuilt with
+# the test weeks must equal the stored ones up to the end of validation.
+validation_check:
+  tolerance_requests: 0.01
+  rebuilt_series: identical_up_to_validation_end
+
+# All forecasts and the true counts are saved together, before any error is computed or
+# anything about the test weeks is printed. A run that breaks off earlier may start again
+# from the beginning. Once they exist nothing is forecast again: the report is computed from
+# the saved file, and that step alone may be repeated. Nothing runs once a report exists.
+reading:
+  saved_first: forecasts_of_all_models_and_true_counts
+  after_forecasts_exist: report_only
+  after_report_exists: refuse
+
+change_log: []
