@@ -209,6 +209,14 @@ python -m piracylens.audit.posthoc
 
 Analyses declared in the `posthoc` section of the design file after the single test run and before any of their figures was computed; they do not replace the test results above. They read the test scores saved by that run and the training split, not the test split again, and change no model, threshold or input. They repeat the headline test figures without one owner group; compare the model with a score that is each owner group's training label rate, overall and without that group, with domain-level intervals; and summarise each owner group's lift (test PR-AUC divided by its test label rate, the PR-AUC of a ranking by chance) weighted by test rows. Writes `data/interim/audit_models/posthoc_test.json`. `--dry-run` checks that the saved group codes match the test split's owner groups and reads no test label.
 
+### 14. Build the weekly request series
+
+```bash
+python -m piracylens.forecast.series
+```
+
+Reads the pre-registered forecast design in `configs/forecast_preregistration.yaml` and the scoped requests from step 6, and writes `data/interim/forecast_series.parquet`: requests per whole week (Monday start, UTC) for the in-scope total, the total without the largest owner, the total without the Russian market and the owner groups picked by the rule in the design file. Empty weeks count as zero from a series' first request onward. Requests filed after the validation period are filtered out when the table is read, so the test weeks reach neither the file nor the printout. The command makes no forecast.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -356,7 +364,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
-  forecast/         pre-registered design of the weekly request forecast and its loader
+  forecast/         weekly request forecast: pre-registered design and series
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```
