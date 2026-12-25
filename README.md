@@ -356,6 +356,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
+  forecast/         pre-registered design of the weekly request forecast and its loader
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```

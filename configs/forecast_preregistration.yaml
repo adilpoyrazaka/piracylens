@@ -1,0 +1,109 @@
+# Pre-registered design of the weekly request forecast.
+# Fixed before any forecast was made or scored. Later changes are logged with a date and a
+# reason and reported separately from the main result.
+# Weeks run Monday to Sunday by the request filing time (requested_at_utc, UTC). Every start
+# below is a Monday and every end is a Sunday, both inclusive.
+
+known_before:
+  # The series were looked at up to this day, without any model.
+  series_seen_until: "2025-06-30"
+  # The test period is not fully unseen: these yearly in-scope totals were already known.
+  # Together with the months seen they show that the weekly level falls during the test.
+  yearly_totals: {"2025": 1716542, "2026": 961961}
+
+data:
+  table: "data/interim/scoped_requests.parquet"
+  # The last day in the data is a Saturday, so its week is incomplete and left out.
+  data_end: "2026-10-24"
+
+target:
+  # Requests, not URLs: over 2021 to mid-2025 the largest week of the URL series is 3.0 times
+  # its median, against 1.6 times for requests (measured).
+  unit: "requests"
+  frequency: "week_monday_start"
+  # Each horizon is scored on the same target weeks. A forecast h weeks ahead uses only whole
+  # weeks that ended at least h weeks before the end of the target week (4 weeks: heuristic).
+  horizons_weeks: [1, 2, 3, 4]
+
+periods:
+  train: {start: "2021-01-04", end: "2024-06-30"}
+  validation: {start: "2024-07-01", end: "2025-06-29"}
+  # The week from 2025-06-30 lies between validation and test. One of its days was seen, so
+  # it is never scored; it is only an input.
+  input_only_week: "2025-06-30"
+  test: {start: "2025-07-07", end: "2026-10-18"}
+  test_readings: 1
+
+series:
+  # The first series carries the main claim. The two others are the checks without the
+  # largest owner and without the Russian market.
+  totals: ["all", "without_vgtrk", "without_ru_market"]
+  # The largest owner groups of the last year before validation, so no result can influence
+  # the choice (all three numbers are heuristic).
+  groups:
+    count: 10
+    rank_window: {start: "2023-07-03", end: "2024-06-30"}
+    min_active_weeks: 26
+    # Stays in the totals. Its corporate owner is unknown, so it gets no series of its own.
+    never_own_series: ["mbc-unresolved"]
+
+evaluation:
+  # Before every forecast the training window grows to include all whole weeks known by then.
+  scheme: "rolling_origin_expanding"
+  refit_every_weeks: {prophet: 1, lstm: 13}
+  # Settings and the baseline to beat are picked on the validation weeks of this series.
+  select_on: "all"
+  negative_forecasts: "set_to_zero"
+
+baselines: ["last_week", "same_week_last_year", "mean_last_4_weeks"]
+
+prophet:
+  transform: "log1p"
+  yearly_seasonality: [false, true]
+  changepoint_prior_scale: [0.01, 0.05, 0.5]
+  holidays: false
+  tie_break: "no_seasonality_then_smaller_scale"
+
+lstm:
+  # One network shared by all series, because 182 training weeks per series is little data.
+  shared_across_series: true
+  transform: "log1p"
+  # Each series is scaled with figures from its training weeks only.
+  scaling: "per_series_training_weeks"
+  input_weeks: [13, 26]
+  units: [16, 32]
+  # The forecasts of the repeats are averaged.
+  seeds: [0, 1, 2]
+  tie_break: "fewer_units_then_shorter_input"
+  # Learning rate, epochs, batch size and stopping rule. Empty until fixed here and committed;
+  # no network may be trained before that.
+  training: null
+
+metrics:
+  # Mean absolute error over the four horizons, divided by that of repeating the last week.
+  primary: "mae_relative_to_last_week"
+  # The percentage error fails on empty weeks, so it is given for the totals only.
+  mape_on: "totals"
+
+claim:
+  # A model wins only if the whole interval of its gain over the best validation baseline
+  # is above zero on this series.
+  series: "all"
+  # The gain is the baseline's mean absolute error minus the model's, on the same weeks.
+  gain: "baseline_mae_minus_model_mae"
+  confidence: 0.95
+  # Neighbouring weeks are not independent, so blocks of target weeks are resampled.
+  bootstrap: {method: "circular_moving_block", block_weeks: 8, resamples: 10000, seed: 0}
+
+checks:
+  # Same models and settings, longer training history, same test weeks.
+  long_history_train_start: "2019-01-07"
+  # The level changes during the test, so its weeks are also reported by the calendar year of
+  # their Monday.
+  report_test_years: [2025, 2026]
+
+breaks:
+  # No break is marked by hand: a marker placed now would use what is known about the fall.
+  manual_markers: false
+  # Described only after the test has been read; it changes no result.
+  change_point_analysis: "after_test_description_only"
