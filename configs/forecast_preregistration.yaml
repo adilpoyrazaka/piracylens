@@ -11,6 +11,11 @@ changes:
       Start rule for every series, the remaining Prophet settings and the STL figure. Added
       after the baselines were scored on the validation weeks and before any Prophet forecast.
       Reason: a few early requests gave the largest owner about two years of empty weeks.
+  - date: "2026-12-25"
+    text: >-
+      Training settings of the LSTM. Added after Prophet was scored on the validation weeks
+      and before any network was trained. Prophet's grid was not extended, although its best
+      setting is the most flexible one allowed.
 
 known_before:
   # The series were looked at up to this day, without any model.
@@ -96,16 +101,35 @@ lstm:
   # One network shared by all series, because 182 training weeks per series is little data.
   shared_across_series: true
   transform: "log1p"
-  # Each series is scaled with figures from its training weeks only.
+  # Each series is scaled with the mean and standard deviation of its log counts over the weeks
+  # known at the refit, from the training start on. The network and the scale stay fixed until
+  # the next refit; only the input moves on.
   scaling: "per_series_training_weeks"
   input_weeks: [13, 26]
   units: [16, 32]
   # The forecasts of the repeats are averaged.
   seeds: [0, 1, 2]
   tie_break: "fewer_units_then_shorter_input"
-  # Learning rate, epochs, batch size and stopping rule. Empty until fixed here and committed;
-  # no network may be trained before that.
-  training: null
+  # The setting that is best on the series named in evaluation.select_on.
+  chosen_setting_used_for: "all_series"
+  training:
+    layers: "one_lstm_dropout_dense"
+    dropout: 0.2
+    # One output per week ahead: the change from the last known week on the scaled log counts.
+    # The last layer starts at zero, so an untrained network repeats the last week.
+    predicts: "change_from_last_week"
+    # A window of a small series counts as much as one of a large series.
+    loss: "mean_absolute_error_equal_windows"
+    optimizer: "adam"
+    learning_rate: 0.001
+    clip_norm: 1.0
+    batch_size: 32
+    max_epochs: 200
+    # The last known weeks decide when to stop; the best weights are kept. Windows whose
+    # target weeks fall on both sides of the border are left out.
+    stop_weeks: 13
+    patience: 10
+    refit: "from_scratch"
 
 metrics:
   # Mean absolute error over the four horizons, divided by that of repeating the last week.

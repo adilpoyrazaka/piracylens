@@ -73,9 +73,10 @@ def test_groups_without_a_series_exist_in_the_alias_file():
     assert "vgtrk" in names
 
 
-def test_lstm_cannot_be_trained_before_its_settings_are_fixed():
-    with pytest.raises(PreregistrationError, match="before any network is trained"):
-        load_preregistration(DESIGN).require_lstm_training()
+def test_lstm_training_settings():
+    t = load_preregistration(DESIGN).lstm_training
+    assert (t.dropout, t.learning_rate, t.clip_norm) == (0.2, 0.001, 1.0)
+    assert (t.batch_size, t.max_epochs, t.stop_weeks, t.patience) == (32, 200, 13, 10)
 
 
 SECTIONS = [
@@ -145,7 +146,18 @@ def test_missing_or_extra_fields_are_rejected(raw, section):
         (("prophet", "changepoint_prior_scale"), [0, 0.05], "positive"),
         (("prophet", "holidays"), 0, "holidays"),
         (("lstm", "seeds"), [0, 0], "duplicates"),
-        (("lstm", "training"), {"epochs": 5}, "stay empty"),
+        (("lstm", "chosen_setting_used_for"), "all", "chosen_setting_used_for"),
+        (("lstm", "training"), None, "must be a mapping"),
+        (("lstm", "training", "epochs"), 5, "unexpected fields"),
+        (("lstm", "training", "layers"), "two_lstm", "layers"),
+        (("lstm", "training", "loss"), "mse", "loss"),
+        (("lstm", "training", "dropout"), 20, "between 0 and 1"),
+        (("lstm", "training", "learning_rate"), 1, "between 0 and 1"),
+        (("lstm", "training", "clip_norm"), 0, "positive"),
+        (("lstm", "training", "batch_size"), 0, "integer"),
+        (("lstm", "training", "max_epochs"), 0, "integer"),
+        (("lstm", "training", "stop_weeks"), 3, "integer >= 4"),
+        (("lstm", "training", "patience"), 200, "shorter than"),
         (("metrics", "primary"), "mape", "metrics.primary"),
         (("claim", "confidence"), 95, "between 0 and 1"),
         (("claim", "bootstrap", "method"), "iid", "circular_moving_block"),

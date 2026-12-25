@@ -3,8 +3,7 @@
 The design file fixes the target, the periods, the series, the models, the score and the rule
 for claiming a win before any forecast is made. This module loads it under a strict schema:
 missing or unknown fields, weeks that do not start on a Monday, periods that overlap and
-unknown method names are rejected, so a typo cannot silently change the design. The training
-settings of the LSTM start empty and must be filled before a network is trained.
+unknown method names are rejected, so a typo cannot silently change the design.
 """
 
 from __future__ import annotations
@@ -44,6 +43,7 @@ _FIXED = {
     ("lstm", "transform"): "log1p",
     ("lstm", "scaling"): "per_series_training_weeks",
     ("lstm", "tie_break"): "fewer_units_then_shorter_input",
+    ("lstm", "chosen_setting_used_for"): "all_series",
     ("metrics", "primary"): "mae_relative_to_last_week",
     ("metrics", "mape_on"): "totals",
     ("claim", "series"): "all",
@@ -83,6 +83,7 @@ _SCHEMA = {
         "units",
         "seeds",
         "tie_break",
+        "chosen_setting_used_for",
         "training",
     },
     "metrics": {"primary", "mape_on"},
@@ -90,6 +91,15 @@ _SCHEMA = {
     "checks": {"long_history_train_start", "report_test_years"},
     "description": {"stl_decomposition"},
     "breaks": {"manual_markers", "change_point_analysis"},
+}
+
+
+_TRAINING_FIXED = {
+    "layers": "one_lstm_dropout_dense",
+    "predicts": "change_from_last_week",
+    "loss": "mean_absolute_error_equal_windows",
+    "optimizer": "adam",
+    "refit": "from_scratch",
 }
 
 
@@ -139,6 +149,19 @@ class Bootstrap:
 
 
 @dataclass(frozen=True)
+class LstmTraining:
+    """How a network is trained at every refit."""
+
+    dropout: float
+    learning_rate: float
+    clip_norm: float
+    batch_size: int
+    max_epochs: int
+    stop_weeks: int
+    patience: int
+
+
+@dataclass(frozen=True)
 class Preregistration:
     """Validated forecast design."""
 
@@ -165,17 +188,11 @@ class Preregistration:
     lstm_input_weeks: tuple[int, ...]
     lstm_units: tuple[int, ...]
     lstm_seeds: tuple[int, ...]
+    lstm_training: LstmTraining
     confidence: float
     bootstrap: Bootstrap
     long_history_train_start: dt.date
     report_test_years: tuple[int, ...]
-
-    def require_lstm_training(self) -> None:
-        """Stop: the training settings of the LSTM have not been fixed yet."""
-        raise PreregistrationError(
-            "lstm.training is empty: write the training settings into the design file and "
-            "commit them before any network is trained"
-        )
 
 
 def load_preregistration(path: str | Path = DEFAULT_PATH) -> Preregistration:
@@ -248,10 +265,6 @@ def parse_preregistration(data: Any) -> Preregistration:
     version = top["prophet"]["version"]
     if not isinstance(version, str) or not version.strip():
         raise PreregistrationError("prophet.version must be a quoted version")
-    if top["lstm"]["training"] is not None:
-        raise PreregistrationError(
-            "lstm.training must stay empty until this loader knows its fields"
-        )
 
     claim = top["claim"]
     boot = _mapping(
@@ -302,11 +315,33 @@ def parse_preregistration(data: Any) -> Preregistration:
         lstm_input_weeks=_ints(top["lstm"]["input_weeks"], "lstm.input_weeks", 1),
         lstm_units=_ints(top["lstm"]["units"], "lstm.units", 1),
         lstm_seeds=_ints(top["lstm"]["seeds"], "lstm.seeds", 0),
+        lstm_training=_lstm_training(top["lstm"]["training"], horizons),
         confidence=_share(claim["confidence"], "claim.confidence"),
         bootstrap=bootstrap,
         long_history_train_start=long_start,
         report_test_years=years,
     )
+
+
+def _lstm_training(obj: Any, horizons: tuple[int, ...]) -> LstmTraining:
+    where = "lstm.training"
+    numbers = set(LstmTraining.__dataclass_fields__)
+    t = _mapping(obj, numbers | set(_TRAINING_FIXED), where)
+    for field, expected in _TRAINING_FIXED.items():
+        if t[field] != expected:
+            raise PreregistrationError(f"{where}.{field} must be {expected!r}, got {t[field]!r}")
+    training = LstmTraining(
+        dropout=_share(t["dropout"], f"{where}.dropout"),
+        learning_rate=_share(t["learning_rate"], f"{where}.learning_rate"),
+        clip_norm=_positives([t["clip_norm"]], f"{where}.clip_norm")[0],
+        batch_size=_int(t["batch_size"], f"{where}.batch_size", 1),
+        max_epochs=_int(t["max_epochs"], f"{where}.max_epochs", 1),
+        stop_weeks=_int(t["stop_weeks"], f"{where}.stop_weeks", len(horizons)),
+        patience=_int(t["patience"], f"{where}.patience", 1),
+    )
+    if training.patience >= training.max_epochs:
+        raise PreregistrationError(f"{where}.patience must be shorter than max_epochs")
+    return training
 
 
 def _changes(obj: Any) -> None:
