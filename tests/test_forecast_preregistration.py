@@ -53,6 +53,8 @@ def test_repo_design_file_holds_the_agreed_rules():
     assert (p.lstm_input_weeks, p.lstm_units, p.lstm_seeds) == ((13, 26), (16, 32), (0, 1, 2))
     assert p.confidence == 0.95
     assert (p.bootstrap.block_weeks, p.bootstrap.resamples) == (8, 10_000)
+    assert (p.start_rule.window_weeks, p.start_rule.min_active_weeks) == (13, 7)
+    assert (p.prophet_version, p.prophet_yearly_waves, p.prophet_seed) == ("1.6.0", 10, 0)
     assert p.long_history_train_start == dt.date(2019, 1, 7)
     assert p.known_yearly_totals == {2025: 1_716_542, 2026: 961_961}
 
@@ -89,6 +91,7 @@ SECTIONS = [
     "metrics",
     "claim",
     "checks",
+    "description",
     "breaks",
 ]
 
@@ -153,6 +156,18 @@ def test_missing_or_extra_fields_are_rejected(raw, section):
         (("checks", "long_history_train_start"), "2021-01-04", "before the train start"),
         (("checks", "report_test_years"), [2026], "exactly the test years"),
         (("breaks", "manual_markers"), True, "manual_markers"),
+        (("description", "stl_decomposition"), "model_input", "stl_decomposition"),
+        (("series", "start", "decided_on"), "all_weeks", "train_weeks"),
+        (("series", "start", "min_active_weeks"), 14, "more weeks"),
+        (("series", "start", "window_weeks"), 183, "more weeks"),
+        (("prophet", "version"), 1.6, "quoted version"),
+        (("prophet", "growth"), "flat", "prophet.growth"),
+        (("prophet", "yearly_waves"), 0, "integer"),
+        (("prophet", "seasonality_mode"), "multiplicative", "seasonality_mode"),
+        (("prophet", "chosen_setting_used_for"), "all", "chosen_setting_used_for"),
+        (("changes",), {}, "must be a list"),
+        (("changes",), [{"date": "2026-12-25", "text": " "}], "what changed"),
+        (("changes",), [{"date": "yesterday", "text": "x"}], "ISO date"),
     ],
 )
 def test_broken_designs_are_rejected(raw, path, value, message):

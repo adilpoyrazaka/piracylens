@@ -33,6 +33,11 @@ _FIXED = {
     ("evaluation", "select_on"): "all",
     ("evaluation", "negative_forecasts"): "set_to_zero",
     ("prophet", "transform"): "log1p",
+    ("prophet", "growth"): "linear",
+    ("prophet", "seasonality_mode"): "additive",
+    ("prophet", "other_settings"): "library_defaults",
+    ("prophet", "output"): "point_forecast",
+    ("prophet", "chosen_setting_used_for"): "all_series",
     ("prophet", "holidays"): False,
     ("prophet", "tie_break"): "no_seasonality_then_smaller_scale",
     ("lstm", "shared_across_series"): True,
@@ -43,6 +48,7 @@ _FIXED = {
     ("metrics", "mape_on"): "totals",
     ("claim", "series"): "all",
     ("claim", "gain"): "baseline_mae_minus_model_mae",
+    ("description", "stl_decomposition"): "train_weeks_figure_only",
     ("breaks", "manual_markers"): False,
     ("breaks", "change_point_analysis"): "after_test_description_only",
 }
@@ -52,13 +58,21 @@ _SCHEMA = {
     "data": {"table", "data_end"},
     "target": {"unit", "frequency", "horizons_weeks"},
     "periods": {"train", "validation", "input_only_week", "test", "test_readings"},
-    "series": {"totals", "groups"},
+    "series": {"totals", "start", "groups"},
     "evaluation": {"scheme", "refit_every_weeks", "select_on", "negative_forecasts"},
     "prophet": {
+        "version",
         "transform",
+        "growth",
         "yearly_seasonality",
         "changepoint_prior_scale",
+        "yearly_waves",
+        "seasonality_mode",
         "holidays",
+        "other_settings",
+        "seed",
+        "output",
+        "chosen_setting_used_for",
         "tie_break",
     },
     "lstm": {
@@ -74,6 +88,7 @@ _SCHEMA = {
     "metrics": {"primary", "mape_on"},
     "claim": {"series", "gain", "confidence", "bootstrap"},
     "checks": {"long_history_train_start", "report_test_years"},
+    "description": {"stl_decomposition"},
     "breaks": {"manual_markers", "change_point_analysis"},
 }
 
@@ -94,6 +109,14 @@ class Weeks:
 
     def __len__(self) -> int:
         return (self.end + DAY - self.start).days // 7
+
+
+@dataclass(frozen=True)
+class StartRule:
+    """Where a series starts: enough active weeks in the window that begins there."""
+
+    window_weeks: int
+    min_active_weeks: int
 
 
 @dataclass(frozen=True)
@@ -129,12 +152,16 @@ class Preregistration:
     input_only_week: dt.date
     test: Weeks
     totals: tuple[str, ...]
+    start_rule: StartRule
     groups: GroupRule
     prophet_refit_weeks: int
     lstm_refit_weeks: int
     baselines: tuple[str, ...]
+    prophet_version: str
     prophet_yearly: tuple[bool, ...]
     prophet_changepoint_scales: tuple[float, ...]
+    prophet_yearly_waves: int
+    prophet_seed: int
     lstm_input_weeks: tuple[int, ...]
     lstm_units: tuple[int, ...]
     lstm_seeds: tuple[int, ...]
@@ -159,7 +186,7 @@ def load_preregistration(path: str | Path = DEFAULT_PATH) -> Preregistration:
 
 def parse_preregistration(data: Any) -> Preregistration:
     """Validate an already parsed design document."""
-    top = _mapping(data, {*_SCHEMA, "baselines"}, "top level")
+    top = _mapping(data, {*_SCHEMA, "baselines", "changes"}, "top level")
     for section, fields in _SCHEMA.items():
         _mapping(top[section], fields, section)
     for (section, field), expected in _FIXED.items():
@@ -168,6 +195,7 @@ def parse_preregistration(data: Any) -> Preregistration:
         if type(value) is not type(expected) or value != expected:
             raise PreregistrationError(f"{section}.{field} must be {expected!r}, got {value!r}")
 
+    _changes(top["changes"])
     known, periods = top["known_before"], top["periods"]
     seen_until = _date(known["series_seen_until"], "known_before.series_seen_until")
     totals = known["yearly_totals"]
@@ -206,6 +234,7 @@ def parse_preregistration(data: Any) -> Preregistration:
         raise PreregistrationError(f"series.totals must be {list(TOTALS)}")
     if top["baselines"] != list(BASELINES):
         raise PreregistrationError(f"baselines must be {list(BASELINES)}")
+    start_rule = _start_rule(top["series"]["start"], train)
     groups = _groups(top["series"]["groups"], train)
 
     refit = _mapping(
@@ -216,6 +245,9 @@ def parse_preregistration(data: Any) -> Preregistration:
         raise PreregistrationError("prophet.yearly_seasonality must list false and true")
     if yearly != [False, True]:
         raise PreregistrationError("prophet.yearly_seasonality must be [false, true]")
+    version = top["prophet"]["version"]
+    if not isinstance(version, str) or not version.strip():
+        raise PreregistrationError("prophet.version must be a quoted version")
     if top["lstm"]["training"] is not None:
         raise PreregistrationError(
             "lstm.training must stay empty until this loader knows its fields"
@@ -255,14 +287,18 @@ def parse_preregistration(data: Any) -> Preregistration:
         input_only_week=gap,
         test=test,
         totals=TOTALS,
+        start_rule=start_rule,
         groups=groups,
         prophet_refit_weeks=_int(refit["prophet"], "evaluation.refit_every_weeks.prophet", 1),
         lstm_refit_weeks=_int(refit["lstm"], "evaluation.refit_every_weeks.lstm", 1),
         baselines=BASELINES,
+        prophet_version=version,
         prophet_yearly=tuple(yearly),
         prophet_changepoint_scales=_positives(
             top["prophet"]["changepoint_prior_scale"], "prophet.changepoint_prior_scale"
         ),
+        prophet_yearly_waves=_int(top["prophet"]["yearly_waves"], "prophet.yearly_waves", 1),
+        prophet_seed=_int(top["prophet"]["seed"], "prophet.seed", 0),
         lstm_input_weeks=_ints(top["lstm"]["input_weeks"], "lstm.input_weeks", 1),
         lstm_units=_ints(top["lstm"]["units"], "lstm.units", 1),
         lstm_seeds=_ints(top["lstm"]["seeds"], "lstm.seeds", 0),
@@ -271,6 +307,28 @@ def parse_preregistration(data: Any) -> Preregistration:
         long_history_train_start=long_start,
         report_test_years=years,
     )
+
+
+def _changes(obj: Any) -> None:
+    if not isinstance(obj, list):
+        raise PreregistrationError("changes must be a list")
+    for i, change in enumerate(obj):
+        c = _mapping(change, {"date", "text"}, f"changes[{i}]")
+        _date(c["date"], f"changes[{i}].date")
+        if not isinstance(c["text"], str) or not c["text"].strip():
+            raise PreregistrationError(f"changes[{i}].text must say what changed and why")
+
+
+def _start_rule(obj: Any, train: Weeks) -> StartRule:
+    where = "series.start"
+    s = _mapping(obj, {"window_weeks", "min_active_weeks", "decided_on"}, where)
+    if s["decided_on"] != "train_weeks":
+        raise PreregistrationError(f"{where}.decided_on must be 'train_weeks'")
+    window = _int(s["window_weeks"], f"{where}.window_weeks", 1)
+    active = _int(s["min_active_weeks"], f"{where}.min_active_weeks", 1)
+    if active > window or window > len(train):
+        raise PreregistrationError(f"{where}: more weeks are asked for than there are")
+    return StartRule(window, active)
 
 
 def _groups(obj: Any, train: Weeks) -> GroupRule:

@@ -4,6 +4,14 @@
 # Weeks run Monday to Sunday by the request filing time (requested_at_utc, UTC). Every start
 # below is a Monday and every end is a Sunday, both inclusive.
 
+# Additions made after the first version, all before the forecasts they govern.
+changes:
+  - date: "2026-12-25"
+    text: >-
+      Start rule for every series, the remaining Prophet settings and the STL figure. Added
+      after the baselines were scored on the validation weeks and before any Prophet forecast.
+      Reason: a few early requests gave the largest owner about two years of empty weeks.
+
 known_before:
   # The series were looked at up to this day, without any model.
   series_seen_until: "2025-06-30"
@@ -38,6 +46,13 @@ series:
   # The first series carries the main claim. The two others are the checks without the
   # largest owner and without the Russian market.
   totals: ["all", "without_vgtrk", "without_ru_market"]
+  # A series starts in the first week with a request from which at least this many weeks of the
+  # window have requests. Empty weeks after the start stay in as zeros. The whole window must
+  # lie in the training weeks, so later weeks cannot move the start (both numbers: heuristic).
+  start:
+    window_weeks: 13
+    min_active_weeks: 7
+    decided_on: "train_weeks"
   # The largest owner groups of the last year before validation, so no result can influence
   # the choice (all three numbers are heuristic).
   groups:
@@ -58,10 +73,23 @@ evaluation:
 baselines: ["last_week", "same_week_last_year", "mean_last_4_weeks"]
 
 prophet:
+  version: "1.6.0"
   transform: "log1p"
+  growth: "linear"
   yearly_seasonality: [false, true]
   changepoint_prior_scale: [0.01, 0.05, 0.5]
+  # Used when the yearly seasonality is on: pairs of waves, added on the log scale. Weekly data
+  # has no day-of-week pattern to learn.
+  yearly_waves: 10
+  seasonality_mode: "additive"
   holidays: false
+  # Everything not named here, such as 25 possible trend changes in the first 80% of the history.
+  other_settings: "library_defaults"
+  seed: 0
+  # Intervals come from the bootstrap below, not from Prophet.
+  output: "point_forecast"
+  # The setting that is best on the series named in evaluation.select_on.
+  chosen_setting_used_for: "all_series"
   tie_break: "no_seasonality_then_smaller_scale"
 
 lstm:
@@ -101,6 +129,10 @@ checks:
   # The level changes during the test, so its weeks are also reported by the calendar year of
   # their Monday.
   report_test_years: [2025, 2026]
+
+description:
+  # A figure for the report; it changes no model and no score.
+  stl_decomposition: "train_weeks_figure_only"
 
 breaks:
   # No break is marked by hand: a marker placed now would use what is known about the fall.
