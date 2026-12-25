@@ -215,7 +215,7 @@ Analyses declared in the `posthoc` section of the design file after the single t
 python -m piracylens.forecast.series
 ```
 
-Reads the pre-registered forecast design in `configs/forecast_preregistration.yaml` and the scoped requests from step 6, and writes `data/interim/forecast_series.parquet`: requests per whole week (Monday start, UTC) for the in-scope total, the total without the largest owner, the total without the Russian market and the owner groups picked by the rule in the design file. Empty weeks count as zero from a series' first request onward. Requests filed after the validation period are filtered out when the table is read, so the test weeks reach neither the file nor the printout. The command makes no forecast.
+Reads the pre-registered forecast design in `configs/forecast_preregistration.yaml` and the scoped requests from step 6, and writes `data/interim/forecast_series.parquet`: requests per whole week (Monday start, UTC) for the in-scope total, the total without the largest owner, the total without the Russian market and the owner groups picked by the rule in the design file. A series starts in the first week from which at least 7 of 13 weeks have requests; after that, empty weeks count as zero. Requests filed after the validation period are filtered out when the table is read, so the test weeks reach neither the file nor the printout. The command makes no forecast.
 
 ### 15. Score the forecast baselines
 
@@ -224,6 +224,14 @@ python -m piracylens.forecast.evaluate
 ```
 
 Forecasts every validation week one to four weeks ahead with the three baselines of the design file (repeat the last week, the same week last year, the mean of the last four weeks), using only the weeks known at each point, and writes `data/interim/forecast/validation_baselines.json`. The score is the mean absolute error divided by that of repeating the last week; gains come with an interval from resampled blocks of weeks. The best baseline on the in-scope total is the one later models have to beat. The test weeks are not in the series file of step 14 and cannot be scored here.
+
+### 16. Choose and score Prophet
+
+```bash
+python -m piracylens.forecast.prophet_model
+```
+
+Runs [Prophet](https://facebook.github.io/prophet/) on the same validation weeks, refitted before every forecast on the weeks known by then. The six settings of the design file (yearly seasonality on or off, three trend flexibilities) are compared on the in-scope total, and the best one is scored on every series against the best baseline of step 15. Writes `data/interim/forecast/validation_prophet.json`. The command stops if the baselines were scored with other inputs or if another Prophet version is installed. It makes no claim about winning: that is decided once, on the test weeks.
 
 ## Copy detection films
 
@@ -372,7 +380,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
-  forecast/         weekly request forecast: pre-registered design, series, baselines and scoring
+  forecast/         weekly request forecast: pre-registered design, series, baselines, scoring and Prophet
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```

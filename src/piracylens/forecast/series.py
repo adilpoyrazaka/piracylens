@@ -3,9 +3,9 @@
 Reads the scoped requests and writes data/interim/forecast_series.parquet with one row per
 series and whole week (Monday start, UTC): the in-scope total, the total without the largest
 owner, the total without the Russian market, and the owner groups picked by the rule in the
-design file. Weeks without a request count as zero from the series' first request onward;
-earlier weeks are left out, because an owner that had not started yet is not an owner with
-no requests.
+design file. A series starts where the design's start rule finds steady activity; from there
+on, weeks without a request count as zero. Earlier weeks are left out, because an owner that
+had not really started yet is not an owner with no requests.
 
 Rows filed after the validation period are filtered out when the table is read, so they reach
 neither the file nor the printed summary. The test weeks are read by the test command only.
@@ -124,6 +124,20 @@ def weekly_counts(
     return out
 
 
+def from_start(
+    weeks: list[tuple[dt.date, int]], design: Preregistration, name: str
+) -> list[tuple[dt.date, int]]:
+    """Drop the weeks before the start rule is met; the whole window lies in training weeks."""
+    rule, last_train = design.start_rule, design.train.mondays()[-1]
+    for i, (week, requests) in enumerate(weeks):
+        if week + (rule.window_weeks - 1) * dt.timedelta(days=7) > last_train:
+            break
+        window = weeks[i : i + rule.window_weeks]
+        if requests > 0 and sum(n > 0 for _, n in window) >= rule.min_active_weeks:
+            return weeks[i:]
+    raise SeriesError(f"{name}: no week of the training period meets the start rule")
+
+
 def build(design: Preregistration, table: Path, out: Path) -> dict[str, list[tuple[dt.date, int]]]:
     """Write the series file, print a summary and return the series."""
     if not table.is_file():
@@ -142,6 +156,7 @@ def build(design: Preregistration, table: Path, out: Path) -> dict[str, list[tup
             series[group.name] = weekly_counts(con, "owner_group = ?", [group.name], last_week)
     if sum(n for _, n in series["all"]) != total:
         raise SeriesError("the weekly total differs from the number of requests read")
+    series = {name: from_start(weeks, design, name) for name, weeks in series.items()}
 
     rows = [
         (name, "total" if name in design.totals else "group", week, n)

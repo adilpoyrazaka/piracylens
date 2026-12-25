@@ -221,8 +221,8 @@ def test_command_writes_the_result_with_its_inputs(tmp_path, monkeypatch, capsys
     )
     ev.main()
     result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["series_sha256"] == ev._sha256(path)
-    assert result["design_sha256"] == ev._sha256(DESIGN)
+    assert result["series_sha256"] == ev.sha256(path)
+    assert result["design_sha256"] == ev.sha256(DESIGN)
     assert len(result["scores"]) == 13
     assert f"baseline to beat: {result['best_baseline']}" in capsys.readouterr().out
     assert [p.name for p in out.parent.iterdir()] == ["r.json"]

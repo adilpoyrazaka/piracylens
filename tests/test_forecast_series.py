@@ -8,7 +8,7 @@ import duckdb
 import pytest
 
 from piracylens.forecast.preregistration import load_preregistration
-from piracylens.forecast.series import SeriesError, build
+from piracylens.forecast.series import SeriesError, build, from_start
 
 DESIGN = Path(__file__).resolve().parents[1] / "configs" / "forecast_preregistration.yaml"
 WEEK = dt.timedelta(days=7)
@@ -100,6 +100,7 @@ def test_totals_filter_owner_and_market(tmp_path, design):
 def test_weeks_start_on_monday_and_edges_fall_in_the_right_week(tmp_path, design):
     rows = [
         *_base(),
+        *_weekly("steady", "global", D(2019, 1, 21), 11, 1),
         ("steady", "global", dt.datetime(2019, 1, 6, 23, 59, 59)),
         ("steady", "global", dt.datetime(2019, 1, 7)),
         ("steady", "global", dt.datetime(2019, 1, 13, 23, 59, 59)),
@@ -109,6 +110,43 @@ def test_weeks_start_on_monday_and_edges_fall_in_the_right_week(tmp_path, design
     assert min(steady) == D(2019, 1, 7)
     assert steady[D(2019, 1, 7)] == 2 and steady[D(2019, 1, 14)] == 1
     assert all(week.weekday() == 0 for week in steady)
+
+
+def test_stray_early_requests_do_not_start_a_series(tmp_path, design):
+    stray = [("vgtrk", "ru", dt.datetime(2019, 11, 11)), ("vgtrk", "ru", dt.datetime(2021, 7, 5))]
+    series, out = _run(tmp_path, design, _base() + stray)
+    assert min(series["vgtrk"]) == D(2023, 7, 3)
+    # The requests stay in the total, which keeps its own start.
+    assert series["all"][D(2021, 7, 5)] == 4
+    assert duckdb.sql(f"SELECT min(week_start) FROM '{out}' WHERE series = 'vgtrk'").fetchall() == [
+        (D(2023, 7, 3),)
+    ]
+
+
+def _counts(pattern):
+    return [(D(2021, 1, 4) + i * WEEK, int(c)) for i, c in enumerate(pattern)]
+
+
+def test_start_rule_needs_seven_active_weeks_of_thirteen(design):
+    pattern = "1000000" + "1" * 6 + "0" * 220
+    # From the first week: 7 active weeks of 13.
+    assert from_start(_counts(pattern), design, "x")[0][0] == D(2021, 1, 4)
+    pattern = "10000000" + "1" * 6 + "0" * 10 + "1" * 13 + "0" * 200
+    # Only 6 of 13 at first; the start is the first week of the later run whose window fills.
+    kept = from_start(_counts(pattern), design, "x")
+    assert kept[0] == (D(2021, 1, 4) + 24 * WEEK, 1)
+    assert len(kept) == len(pattern) - 24
+
+
+def test_start_week_itself_has_a_request(design):
+    assert from_start(_counts("000" + "1" * 231), design, "x")[0][0] == D(2021, 1, 25)
+
+
+def test_start_window_must_end_in_the_training_weeks(design):
+    # 182 training weeks: a window from week 169 ends with the last one.
+    assert len(from_start(_counts("0" * 169 + "1" * 65), design, "x")) == 65
+    with pytest.raises(SeriesError, match="start rule"):
+        from_start(_counts("0" * 170 + "1" * 64), design, "x")
 
 
 def test_empty_weeks_are_zero_only_after_the_first_request(tmp_path, design):

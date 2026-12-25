@@ -187,8 +187,16 @@ def score_baselines(design: Preregistration, series: dict[str, Series]) -> dict:
     return {"best_baseline": best, "scores": scores}
 
 
-def _sha256(path: Path) -> str:
+def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_json(path: Path, result: dict) -> None:
+    """Write through a temp file, so an interrupted run leaves no half-written result."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
 
 
 def _print(design: Preregistration, result: dict) -> None:
@@ -221,14 +229,11 @@ def main() -> None:
     except EvaluationError as exc:
         raise SystemExit(f"STOP: {exc}") from exc
     result = {
-        "design_sha256": _sha256(args.design),
-        "series_sha256": _sha256(args.series),
+        "design_sha256": sha256(args.design),
+        "series_sha256": sha256(args.series),
         **result,
     }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = args.out.with_name(args.out.name + ".tmp")
-    tmp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(args.out)
+    write_json(args.out, result)
     _print(design, result)
     print(f"-> {args.out}")
 
