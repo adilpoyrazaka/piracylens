@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import json
 import logging
 import time
 from pathlib import Path
@@ -24,18 +23,17 @@ import pandas as pd
 import prophet
 
 from piracylens.forecast.evaluate import (
-    BASELINE_FORECASTERS,
     DEFAULT_RESULT,
     DEFAULT_SERIES,
-    REFERENCE,
     EvaluationError,
     Forecaster,
     Series,
     absolute_errors,
-    gain_interval,
     load_series,
-    mape,
+    print_scores,
+    read_best_baseline,
     rolling_forecasts,
+    score_model,
     sha256,
     write_json,
 )
@@ -108,32 +106,10 @@ def score_prophet(design: Preregistration, series: dict[str, Series], best_basel
     # min() keeps the first of equal scores, which is the tie-break order.
     chosen = min(tried, key=lambda s: tried[s][1])
 
-    scores = {}
-    for name, one in series.items():
-        forecasts = tried[chosen][0] if name == "all" else run_series(design, one, chosen, start)
-        errors = absolute_errors(one, targets, forecasts)
-        base = {
-            b: absolute_errors(
-                one,
-                targets,
-                rolling_forecasts(one, targets, design.horizons, BASELINE_FORECASTERS[b]),
-            )
-            for b in (REFERENCE, best_baseline)
-        }
-        reference = base[REFERENCE].mean()
-        scores[name] = {
-            "mae": float(errors.mean()),
-            "relative": float(errors.mean() / reference) if reference else None,
-            "baseline_relative": float(base[best_baseline].mean() / reference)
-            if reference
-            else None,
-            "mae_by_horizon": [float(v) for v in errors.mean(axis=0)],
-            "gain_over_best_baseline": list(
-                gain_interval(base[best_baseline], errors, design.bootstrap, design.confidence)
-            ),
-            "mape": mape(one, targets, errors) if name in design.totals else None,
-            "forecasts": forecasts.tolist(),
-        }
+    forecasts = {
+        name: tried[chosen][0] if name == "all" else run_series(design, one, chosen, start)
+        for name, one in series.items()
+    }
     return {
         "best_baseline": best_baseline,
         "settings": [
@@ -141,37 +117,15 @@ def score_prophet(design: Preregistration, series: dict[str, Series], best_basel
             for (y, s), (_, mae) in tried.items()
         ],
         "chosen": {"yearly_seasonality": chosen[0], "changepoint_prior_scale": chosen[1]},
-        "scores": scores,
+        "scores": score_model(design, series, forecasts, best_baseline),
     }
-
-
-def read_best_baseline(path: Path, inputs: dict[str, str]) -> str:
-    """The baseline to beat, if it was scored with the same design and series files."""
-    if not path.is_file():
-        raise EvaluationError(f"input not found: {path}; score the baselines first")
-    stored = json.loads(path.read_text(encoding="utf-8"))
-    if any(stored.get(key) != value for key, value in inputs.items()):
-        raise EvaluationError(f"{path} was made from other inputs; score the baselines again")
-    return stored["best_baseline"]
 
 
 def _print(result: dict) -> None:
     chosen = result["chosen"]
     setting = (chosen["yearly_seasonality"], chosen["changepoint_prior_scale"])
     print(f"chosen on the in-scope total: {label(setting)}")
-    print(f"error relative to last_week | {result['best_baseline']} | gain with interval")
-    for name, s in result["scores"].items():
-        relative, base = (
-            "-" if v is None else f"{v:.3f}" for v in (s["relative"], s["baseline_relative"])
-        )
-        gain, low, high = s["gain_over_best_baseline"]
-        print(
-            f"  {name:<20} {relative:>6} | {base:>6} | {gain:>+7,.0f} [{low:+,.0f}, {high:+,.0f}]"
-        )
-    total = result["scores"]["all"]
-    steps = " ".join(f"{m:,.0f}" for m in total["mae_by_horizon"])
-    print(f"in-scope total: MAE per horizon {steps} | MAPE {total['mape']:.1f} %")
-    print("validation only: whether a model wins is decided on the test weeks")
+    print_scores(result)
 
 
 def main() -> None:

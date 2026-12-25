@@ -187,6 +187,68 @@ def score_baselines(design: Preregistration, series: dict[str, Series]) -> dict:
     return {"best_baseline": best, "scores": scores}
 
 
+def score_model(
+    design: Preregistration,
+    series: dict[str, Series],
+    forecasts: dict[str, np.ndarray],
+    best_baseline: str,
+) -> dict[str, dict]:
+    """Score a model's validation forecasts on every series against the best baseline."""
+    targets = design.validation
+    scores = {}
+    for name, one in series.items():
+        errors = absolute_errors(one, targets, forecasts[name])
+        base = {
+            b: absolute_errors(
+                one,
+                targets,
+                rolling_forecasts(one, targets, design.horizons, BASELINE_FORECASTERS[b]),
+            )
+            for b in (REFERENCE, best_baseline)
+        }
+        reference = base[REFERENCE].mean()
+        baseline = base[best_baseline]
+        scores[name] = {
+            "mae": float(errors.mean()),
+            "relative": float(errors.mean() / reference) if reference else None,
+            "baseline_relative": float(baseline.mean() / reference) if reference else None,
+            "mae_by_horizon": [float(v) for v in errors.mean(axis=0)],
+            "gain_over_best_baseline": list(
+                gain_interval(baseline, errors, design.bootstrap, design.confidence)
+            ),
+            "mape": mape(one, targets, errors) if name in design.totals else None,
+            "forecasts": forecasts[name].tolist(),
+        }
+    return scores
+
+
+def print_scores(result: dict) -> None:
+    """Print a model's scores next to the best baseline."""
+    print(f"error relative to last_week | {result['best_baseline']} | gain with interval")
+    for name, s in result["scores"].items():
+        relative, base = (
+            "-" if v is None else f"{v:.3f}" for v in (s["relative"], s["baseline_relative"])
+        )
+        gain, low, high = s["gain_over_best_baseline"]
+        print(
+            f"  {name:<20} {relative:>6} | {base:>6} | {gain:>+7,.0f} [{low:+,.0f}, {high:+,.0f}]"
+        )
+    total = result["scores"]["all"]
+    steps = " ".join(f"{m:,.0f}" for m in total["mae_by_horizon"])
+    print(f"in-scope total: MAE per horizon {steps} | MAPE {total['mape']:.1f} %")
+    print("validation only: whether a model wins is decided on the test weeks")
+
+
+def read_best_baseline(path: Path, inputs: dict[str, str]) -> str:
+    """The baseline to beat, if it was scored with the same design and series files."""
+    if not path.is_file():
+        raise EvaluationError(f"input not found: {path}; score the baselines first")
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    if any(stored.get(key) != value for key, value in inputs.items()):
+        raise EvaluationError(f"{path} was made from other inputs; score the baselines again")
+    return stored["best_baseline"]
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

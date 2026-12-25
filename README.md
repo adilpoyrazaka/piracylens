@@ -233,6 +233,14 @@ python -m piracylens.forecast.prophet_model
 
 Runs [Prophet](https://facebook.github.io/prophet/) on the same validation weeks, refitted before every forecast on the weeks known by then. The six settings of the design file (yearly seasonality on or off, three trend flexibilities) are compared on the in-scope total, and the best one is scored on every series against the best baseline of step 15. Writes `data/interim/forecast/validation_prophet.json`. The command stops if the baselines were scored with other inputs or if another Prophet version is installed. It makes no claim about winning: that is decided once, on the test weeks.
 
+### 17. Choose and score the LSTM
+
+```bash
+python -m piracylens.forecast.lstm_model
+```
+
+Trains one small LSTM network for all series, from scratch every 13 weeks and on the weeks known by then; between refits only the input moves on. The network predicts the change from the last known week, so an untrained one repeats the last week. The four settings of the design file (input length, units) are each trained with three seeds whose forecasts are averaged, and compared on the in-scope total. Writes `data/interim/forecast/validation_lstm.json`. Runs on the CPU in TensorFlow's repeatable mode. Like step 16 it makes no claim about winning.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -380,7 +388,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
-  forecast/         weekly request forecast: pre-registered design, series, baselines, scoring and Prophet
+  forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet and LSTM
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```
