@@ -249,6 +249,14 @@ python -m piracylens.forecast.single_reading
 
 Follows the rules in `configs/forecast_test_reading.yaml`, committed before this command existed. First the chosen models repeat their validation forecasts from steps 15 to 17; the command stops if any differs by more than 0.01 requests, or if the weeks up to the end of validation have changed. Only then are the test weeks counted from the scoped requests and forecast by the baselines, Prophet and the LSTM, the last two also with training from 2019. All forecasts and true counts are saved to `data/interim/forecast/test_forecasts.json` before any error is computed, and the report goes to `data/interim/forecast/test_reading.json`. One figure decides: the gain of the LSTM over the mean of the last four weeks on the in-scope total. Everything else is description. If a run breaks off after the forecasts are saved, the next one only makes the report; once the report exists, the command refuses to run.
 
+### 19. Describe when the level shifted
+
+```bash
+python -m piracylens.forecast.change_points
+```
+
+Runs once, after step 18, by the rules in `configs/forecast_change_points.yaml`, and changes no result. Compares all ways of splitting the weeks from 2021 to the end of the test into stretches of at least 13 weeks with a level of their own, for the three totals. A shift counts only if it lowers the squared error by more than an amount set on 2,000 made-up series without any shift, of which at most 5% may show one. This is strict, so smaller shifts can be missed. Writes the first week of each shift with the mean weekly requests before and after it to `data/interim/forecast/change_points.json`, and two figures next to it: the shifts, and the trend and yearly pattern of the training weeks. It names no cause.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -396,7 +404,7 @@ src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
-  forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet and LSTM
+  forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
 data/               local data, git-ignored (raw/, interim/, processed/)
 ```

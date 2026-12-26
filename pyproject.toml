@@ -20,6 +20,9 @@ dependencies = [
     "keras==3.15.1",
     # Forecasting; the version is part of the pre-registered design.
     "prophet==1.6.0",
+    # Figures, and the split of a series into trend, yearly pattern and rest.
+    "matplotlib>=3.11",
+    "statsmodels>=0.15",
 ]
 
 [project.optional-dependencies]
