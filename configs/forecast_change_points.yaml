@@ -1,0 +1,41 @@
+# Rules of the change-point description of the weekly requests, fixed after the test weeks
+# were read and before any change point was looked for. It describes when the level shifted;
+# it changes no forecast, no score and no verdict. Values are judgment unless a comment says
+# otherwise.
+fixed_on: "2026-12-26"
+
+# The totals of the forecast design, from its training start to the end of its test, so a
+# shift can be compared with and without the largest owner and the Russian market.
+series: [all, without_vgtrk, without_ru_market]
+period: training_start_to_test_end
+
+# A shift is a change of the mean of the log counts, ln(1 + requests). All ways of splitting
+# the weeks are compared, so no order of search matters. A quarter is long enough to call it
+# a level.
+search:
+  shift_in: mean_of_log_counts
+  method: exact_search_over_all_splits
+  min_weeks_between_shifts: 13
+
+# Every shift must lower the squared error by more than a fixed amount, counted in units of
+# the variance of the week-to-week changes. The amount comes from made-up series without any
+# shift, as long as the real ones and just as persistent: it is the smallest one with which
+# at most this share of them shows a shift. The persistence is the correlation of
+# neighbouring weeks of the in-scope total, measured before the test weeks were read; it is
+# used for all three series.
+strictness:
+  made_up_series: 2000
+  persistence: 0.90
+  share_with_false_shift: 0.05
+  seed: 0
+
+# Reported per shift: its first week and the mean weekly requests of the stretches before and
+# after it. No cause is named, because the data hold no evidence for one. No shift is a
+# result too: the search runs once and nothing is tuned afterwards.
+reported: first_week_and_mean_requests_before_and_after
+runs: 1
+
+# A figure of the in-scope total over the training weeks only: trend, yearly pattern and
+# rest of the log counts. The standard variant is used: on made-up series of this length, the
+# one that gives outliers less weight left stretches of exactly zero in the rest.
+stl_figure: {series: all, weeks: training, period_weeks: 52, robust: false}
