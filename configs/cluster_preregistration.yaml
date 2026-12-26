@@ -1,0 +1,181 @@
+# Pre-registered design of the pirate site families and of the site lifetimes.
+# Fixed before any cluster was made and before any lifetime was computed. Later changes are
+# logged with a date and a reason and reported separately from the main result.
+
+changes: []
+
+known_before:
+  # Counts seen while the rules were written, on domain names as they appear in the data. No
+  # group of similar names, no pair of domains and no lifetime was looked at.
+  domains_in_scope: 943974
+  domains_with_min_requests: 426835
+  # With at least three, and with at least ten, usable page addresses.
+  domains_with_3_addresses: 146663
+  domains_with_10_addresses: 92306
+  # Share of long silences that ended within the following 52 weeks, by length in weeks, for
+  # domains with at least ten requests.
+  silences_that_ended: {"26": 0.301, "52": 0.177}
+
+data:
+  scoped_requests: "data/interim/scoped_requests.parquet"
+  scoped_domains: "data/interim/scoped_domains.parquet"
+  all_requests: "data/processed/requests.parquet"
+  all_domains: "data/processed/domains.parquet"
+  # Used for the truth only, never as an input of a method.
+  addresses: "data/processed/urls_no_action.parquet"
+  window_start: "2021-01-01"
+  data_end: "2026-10-24"
+
+unit:
+  # One site is a registered name: the part before the public suffix together with the suffix.
+  # Suffixes of hosting platforms count too, so every blog on a platform is its own site. The
+  # list shipped with the tldextract package is used offline; the lock file fixes its version.
+  site: "registered_name"
+  suffix_list: "tldextract_bundled_with_private_suffixes"
+  # A name that is itself a suffix, or has none, is kept as it is.
+  without_registered_name: "keep_full_name"
+
+population:
+  # Different in-scope requests since the window start that name the site.
+  min_requests: 10
+
+inputs:
+  # Every block has length one and is multiplied by the root of its weight, so the squared
+  # distance of two sites is the weighted sum of the squared distances of their blocks.
+  weights: {name: 0.5, activity: 0.2, owner_groups: 0.2, ending: 0.1}
+  # Characters of the registered name without its ending, digits and hyphens included.
+  name: {ngrams: [2, 4], min_sites: 5, components: 50, seed: 0}
+  # Share of the site's in-scope requests in each quarter from 2021 to the data end.
+  activity: "share_per_quarter"
+  # Share of the site's in-scope requests per owner group.
+  owner_groups: "share_per_group"
+  # One column for each of the most common endings and one for all others.
+  common_endings: 50
+  # A site whose name holds no known n-gram has an empty name block. Such sites would look
+  # alike, so they stay unclustered and are counted.
+  empty_name: "unclustered"
+  # Never an input: whether pages were removed, and page addresses.
+  excluded: ["removal_outcomes", "page_addresses"]
+
+baseline:
+  # Sites whose names are equal once digits and the ending are gone form a family. A name made
+  # of digits only stays alone.
+  rule: "same_name_without_digits_and_ending"
+
+kmeans:
+  algorithm: "minibatch"
+  clusters: [1000, 10000, 50000]
+  batch_size: 20000
+  max_iter: 20
+  seed: 0
+
+dbscan:
+  distances: [0.2, 0.3, 0.4, 0.5]
+  min_sites: 2
+
+selection:
+  # The distance of a site to its own cluster centre against the nearest other centre, over
+  # all sites. A sample of sites would miss most relatives, because families are small.
+  score: "centre_silhouette_all_sites"
+  # Unclustered sites and sites alone in their cluster count as zero.
+  unclustered_or_alone: 0.0
+  # Within a method: fewer clusters, or the smaller distance. Between the methods: KMeans.
+  tie_break: "simpler_setting_then_kmeans"
+  # The truth plays no part in any choice.
+  uses_truth: false
+
+truth:
+  # The page address without scheme, host and fragment. It is usable if it has a run of at
+  # least four digits other than a year from 1900 to 2099, and at least eight letters.
+  min_digits: 4
+  min_letters: 8
+  # An address is distinctive if this many sites of the population have it.
+  distinctive_sites: [2, 20]
+  # Same origin: at least this many shared distinctive addresses.
+  min_shared: 3
+  # Sites with at least this many different usable addresses can be judged.
+  min_addresses: 10
+  # Different: no usable address in common, however common that address is. Every other pair is
+  # undecided, is left out of the score and is counted.
+  different: "no_usable_address_shared"
+  # Shared addresses show a shared origin or content source, not a shared operator.
+  meaning: "shared_origin_or_content_source"
+  readings: 1
+
+score:
+  # For each judged site: the share of its decided cluster mates that have the same origin,
+  # and the share of its same-origin sites that are in its cluster. The site itself is not
+  # counted, because then leaving every site alone would score well.
+  primary: "bcubed_f1_without_self"
+  # Precision is averaged over sites with a decided mate, recall over sites with a relative.
+  averages: "sites_where_defined"
+
+claim:
+  # Only the method with the better selection score is compared; the other is described.
+  gain: "model_f1_minus_baseline_f1"
+  confidence: 0.95
+  # Sites linked by same-origin pairs, directly or through others, are resampled together.
+  bootstrap: {unit: "address_family", resamples: 10000, seed: 0}
+  # Whole interval above zero: beats the baseline. Whole interval below zero: worse. Anything
+  # else, an interval that touches zero included: no difference shown.
+  touching_zero: "no_difference_shown"
+
+checks:
+  # Description only, with the method of the claim; its setting is chosen again by the
+  # selection score.
+  runs: ["names_only", "without_ru_only_sites"]
+
+hand_check:
+  # Tests the rule for the truth, not the methods. Two people label the same pairs alone. They
+  # see page addresses, but no names, method, cluster or answer of the rule.
+  labellers: 2
+  same_pairs: 50
+  # Drawn from pairs the claim method or the baseline had put together, the hardest cases.
+  different_pairs: 50
+  max_pairs_per_family: 1
+  addresses_shown_per_site: 20
+  labels: ["same", "different", "cannot_tell"]
+  seed: 0
+  # The labels change neither the rule nor the verdict.
+  used_for: "agreement_only"
+
+lifetime:
+  # How long a site keeps being reported, not how long it is online. Reports by any owner
+  # count, over all years of the data.
+  population: "sites_with_an_in_scope_request_first_reported_in_window"
+  reports_by: "any_owner"
+  # A site is gone at its first silence of at least this many days. Its lifetime runs from the
+  # first report to the last one before that silence, both days included. Later returns are
+  # counted and reported.
+  silence_days: 364
+  sensitivity_silence_days: 182
+  # The last day on which such a silence can start and still be seen in full. Sites first
+  # reported later are left out; sites not gone by then are censored on this day.
+  cutoff: "2025-10-25"
+  sensitivity_cutoff: "2026-04-25"
+  curves: ["all", "arrival_year"]
+
+cox:
+  # Only sites still being reported after these days enter, with time counted from there, and
+  # only facts from these days are used.
+  landmark_days: 28
+  covariates:
+    - "log_requests_any_owner"
+    - "active_weeks"
+    - "log_in_scope_requests"
+    - "ru_market_share"
+    - "name_length"
+    - "digit_share"
+    - "has_hyphen"
+    - "on_platform"
+    - "ending"
+  common_endings: 10
+  # Reports on the same day are ties. There are far more sites than facts, so no penalty.
+  ties: "efron"
+  penalty: "none"
+  # Split by the first report. Both parts are followed to the same cutoff, so this tests new
+  # sites, not a live forecast.
+  train_arrivals: {start: "2021-01-01", end: "2023-12-31"}
+  test_arrivals: {start: "2024-01-01", end: "2025-10-25"}
+  metric: "concordance_index"
+  bootstrap: {unit: "site", resamples: 1000, seed: 0}
