@@ -23,6 +23,8 @@ dependencies = [
     # Figures, and the split of a series into trend, yearly pattern and rest.
     "matplotlib>=3.11",
     "statsmodels>=0.15",
+    # Registered names; the suffix list shipped with this version defines the sites.
+    "tldextract==5.4.0",
 ]
 
 [project.optional-dependencies]

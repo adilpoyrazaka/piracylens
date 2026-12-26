@@ -257,6 +257,14 @@ python -m piracylens.forecast.change_points
 
 Runs once, after step 18, by the rules in `configs/forecast_change_points.yaml`, and changes no result. Compares all ways of splitting the weeks from 2021 to the end of the test into stretches of at least 13 weeks with a level of their own, for the three totals. A shift counts only if it lowers the squared error by more than an amount set on 2,000 made-up series without any shift, of which at most 5% may show one. This is strict, so smaller shifts can be missed. Writes the first week of each shift with the mean weekly requests before and after it to `data/interim/forecast/change_points.json`, and two figures next to it: the shifts, and the trend and yearly pattern of the training weeks. It names no cause.
 
+### 20. Build the site tables
+
+```bash
+python -m piracylens.cluster.sites
+```
+
+Reads the pre-registered design in `configs/cluster_preregistration.yaml` and the scoped tables from step 6, and writes four Parquet files and a record to `data/interim/cluster/`. Domains are merged into sites: a site is a registered name, so `www1.example.com` and `example.com` are one site, while every blog on a hosting platform is a site of its own. The rules for this come from the public suffix list shipped with the pinned `tldextract` version, and no network is used. A request that names a site several times counts once. For sites with at least 10 requests since 2021, the command also counts the requests per quarter and per owner group. It reads no removal outcome and no page address, compares no names and forms no group of sites.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -403,6 +411,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
+  cluster/          site families: pre-registered design and site tables
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
