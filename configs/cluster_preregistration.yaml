@@ -2,7 +2,14 @@
 # Fixed before any cluster was made and before any lifetime was computed. Later changes are
 # logged with a date and a reason and reported separately from the main result.
 
-changes: []
+changes:
+  - date: "2026-12-26"
+    text: >-
+      inputs.name.components raised from 50 to 200. A design mistake, not a finding in the data:
+      50 was never tested before it was fixed. On 426,833 made-up names, 21% of the relatives
+      were among the closest names with 50 numbers, 36% with 200 and 41% with all n-grams.
+      Changed before any input was built from real names, before any cluster was made and before
+      the truth was read.
 
 known_before:
   # Counts seen while the rules were written, on domain names as they appear in the data. No
@@ -44,7 +51,7 @@ inputs:
   # distance of two sites is the weighted sum of the squared distances of their blocks.
   weights: {name: 0.5, activity: 0.2, owner_groups: 0.2, ending: 0.1}
   # Characters of the registered name without its ending, digits and hyphens included.
-  name: {ngrams: [2, 4], min_sites: 5, components: 50, seed: 0}
+  name: {ngrams: [2, 4], min_sites: 5, components: 200, seed: 0}
   # Share of the site's in-scope requests in each quarter from 2021 to the data end.
   activity: "share_per_quarter"
   # Share of the site's in-scope requests per owner group.

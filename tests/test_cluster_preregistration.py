@@ -48,7 +48,7 @@ def test_repo_design_file_holds_the_agreed_rules():
     assert (p.window.start, p.window.end) == (dt.date(2021, 1, 1), dt.date(2026, 10, 24))
     assert p.min_requests == 10
     assert p.weights == {"name": 0.5, "activity": 0.2, "owner_groups": 0.2, "ending": 0.1}
-    assert p.name == NameBlock(ngrams=(2, 4), min_sites=5, components=50, seed=0)
+    assert p.name == NameBlock(ngrams=(2, 4), min_sites=5, components=200, seed=0)
     assert p.common_endings == 50
     assert p.kmeans == KMeansGrid((1_000, 10_000, 50_000), 20_000, 20, 0)
     assert p.dbscan == DbscanGrid((0.2, 0.3, 0.4, 0.5), 2)
@@ -72,6 +72,12 @@ def test_repo_design_file_holds_the_agreed_lifetime_rules():
         dt.date(2025, 10, 25),
     )
     assert c.bootstrap == Bootstrap(1_000, 0)
+
+
+def test_the_change_of_the_name_block_is_logged(raw):
+    (change,) = raw["changes"]
+    assert change["date"] == "2026-12-26"
+    assert "components raised from 50 to 200" in change["text"]
 
 
 def test_what_was_known_before_is_recorded():
