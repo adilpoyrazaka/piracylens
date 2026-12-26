@@ -265,6 +265,22 @@ python -m piracylens.cluster.sites
 
 Reads the pre-registered design in `configs/cluster_preregistration.yaml` and the scoped tables from step 6, and writes four Parquet files and a record to `data/interim/cluster/`. Domains are merged into sites: a site is a registered name, so `www1.example.com` and `example.com` are one site, while every blog on a hosting platform is a site of its own. The rules for this come from the public suffix list shipped with the pinned `tldextract` version, and no network is used. A request that names a site several times counts once. For sites with at least 10 requests since 2021, the command also counts the requests per quarter and per owner group. It reads no removal outcome and no page address, compares no names and forms no group of sites.
 
+### 21. Build the clustering inputs
+
+```bash
+python -m piracylens.cluster.inputs
+```
+
+Turns the site tables into one row of numbers per site, in four weighted blocks: character n-grams of the name (reduced to 200 numbers), activity per quarter, owner groups, and the ending. The weights are in the design file. The command stops if a site table differs from its record or was built under another design. It also writes the two check variants of the design: names only, and without the sites that only the Russian market reported. Sites whose name holds no known n-gram are left out and counted. Removal outcomes and page addresses are not read.
+
+### 22. Group sites by the simple name rule
+
+```bash
+python -m piracylens.cluster.baseline
+```
+
+Writes the baseline a clustering method has to beat: sites whose names are equal once digits and the ending are gone form a family. Only the number and the sizes of the families are printed.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -411,7 +427,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design and site tables
+  cluster/          site families: pre-registered design, site tables, inputs and name baseline
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
