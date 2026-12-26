@@ -241,6 +241,14 @@ python -m piracylens.forecast.lstm_model
 
 Trains one small LSTM network for all series, from scratch every 13 weeks and on the weeks known by then; between refits only the input moves on. The network predicts the change from the last known week, so an untrained one repeats the last week. The four settings of the design file (input length, units) are each trained with three seeds whose forecasts are averaged, and compared on the in-scope total. Writes `data/interim/forecast/validation_lstm.json`. Runs on the CPU in TensorFlow's repeatable mode. Like step 16 it makes no claim about winning.
 
+### 18. Read the test weeks once
+
+```bash
+python -m piracylens.forecast.single_reading
+```
+
+Follows the rules in `configs/forecast_test_reading.yaml`, committed before this command existed. First the chosen models repeat their validation forecasts from steps 15 to 17; the command stops if any differs by more than 0.01 requests, or if the weeks up to the end of validation have changed. Only then are the test weeks counted from the scoped requests and forecast by the baselines, Prophet and the LSTM, the last two also with training from 2019. All forecasts and true counts are saved to `data/interim/forecast/test_forecasts.json` before any error is computed, and the report goes to `data/interim/forecast/test_reading.json`. One figure decides: the gain of the LSTM over the mean of the last four weeks on the in-scope total. Everything else is description. If a run breaks off after the forecasts are saved, the next one only makes the report; once the report exists, the command refuses to run.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.

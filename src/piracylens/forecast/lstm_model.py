@@ -40,6 +40,7 @@ from piracylens.forecast.preregistration import (
     DEFAULT_PATH,
     WEEK,
     Preregistration,
+    Weeks,
     load_preregistration,
 )
 
@@ -174,9 +175,10 @@ def run_setting(
     seed: int,
     train_start: dt.date,
     train=train_network,
+    targets: Weeks | None = None,
 ) -> tuple[dict[str, np.ndarray], list[int]]:
-    """Forecast every validation week of every series with one setting and one seed."""
-    targets, horizons = design.validation, design.horizons
+    """Forecast every target week of every series with one seed; validation by default."""
+    targets, horizons = targets or design.validation, design.horizons
     input_weeks = setting[1]
     first_origin = targets.start - max(horizons) * WEEK
     origins = [first_origin + i * WEEK for i in range(len(targets) + max(horizons) - 1)]
@@ -251,6 +253,15 @@ def score_lstm(
     }
 
 
+def use_repeatable_cpu() -> None:
+    """Train on the CPU in TensorFlow's repeatable mode."""
+    _keras()
+    import tensorflow as tf
+
+    tf.config.set_visible_devices([], "GPU")
+    tf.config.experimental.enable_op_determinism()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Choose and score the LSTM on validation.")
     parser.add_argument("--design", type=Path, default=DEFAULT_PATH)
@@ -259,11 +270,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
     design = load_preregistration(args.design)
-    _keras()
-    import tensorflow as tf
-
-    tf.config.set_visible_devices([], "GPU")
-    tf.config.experimental.enable_op_determinism()
+    use_repeatable_cpu()
     t0 = time.perf_counter()
     try:
         series = load_series(args.series, design)

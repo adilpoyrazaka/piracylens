@@ -41,6 +41,7 @@ from piracylens.forecast.preregistration import (
     DEFAULT_PATH,
     WEEK,
     Preregistration,
+    Weeks,
     load_preregistration,
 )
 
@@ -85,13 +86,17 @@ def prophet_forecaster(
 
 
 def run_series(
-    design: Preregistration, series: Series, setting: Setting, train_start: dt.date
+    design: Preregistration,
+    series: Series,
+    setting: Setting,
+    train_start: dt.date,
+    targets: Weeks | None = None,
 ) -> np.ndarray:
-    """Forecast every validation week of one series with one setting."""
+    """Forecast every target week of one series with one setting; validation by default."""
     if design.prophet_refit_weeks != 1:
         raise EvaluationError("only a refit before every forecast is implemented")
     forecaster = prophet_forecaster(design, series.first_week, train_start, setting)
-    return rolling_forecasts(series, design.validation, design.horizons, forecaster)
+    return rolling_forecasts(series, targets or design.validation, design.horizons, forecaster)
 
 
 def score_prophet(design: Preregistration, series: dict[str, Series], best_baseline: str) -> dict:
@@ -128,6 +133,16 @@ def _print(result: dict) -> None:
     print_scores(result)
 
 
+def check_library(design: Preregistration) -> None:
+    """Stop if another version than the one of the design is installed; quiet its log."""
+    for name in ("prophet", "cmdstanpy"):
+        logging.getLogger(name).setLevel(logging.ERROR)
+    if prophet.__version__ != design.prophet_version:
+        raise EvaluationError(
+            f"prophet {prophet.__version__} is installed, the design needs {design.prophet_version}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Choose and score Prophet on validation.")
     parser.add_argument("--design", type=Path, default=DEFAULT_PATH)
@@ -135,16 +150,10 @@ def main() -> None:
     parser.add_argument("--baselines", type=Path, default=DEFAULT_RESULT)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
-    for name in ("prophet", "cmdstanpy"):
-        logging.getLogger(name).setLevel(logging.ERROR)
     design = load_preregistration(args.design)
     t0 = time.perf_counter()
     try:
-        if prophet.__version__ != design.prophet_version:
-            raise EvaluationError(
-                f"prophet {prophet.__version__} is installed, the design needs "
-                f"{design.prophet_version}"
-            )
+        check_library(design)
         series = load_series(args.series, design)
         inputs = {"design_sha256": sha256(args.design), "series_sha256": sha256(args.series)}
         best = read_best_baseline(args.baselines, inputs)

@@ -29,6 +29,7 @@ from piracylens.forecast.preregistration import (
     DAY,
     DEFAULT_PATH,
     Preregistration,
+    Weeks,
     load_preregistration,
 )
 
@@ -61,9 +62,11 @@ def _rows(con: duckdb.DuckDBPyConnection, sql: str, params: list | None = None) 
     return con.execute(sql, params or []).fetchall()
 
 
-def load_weeks(con: duckdb.DuckDBPyConnection, table: Path, design: Preregistration) -> int:
-    """Create weekly(owner_group, market, week, requests) for whole weeks up to validation."""
-    start, end = design.long_history_train_start, design.validation.end + DAY
+def load_weeks(
+    con: duckdb.DuckDBPyConnection, table: Path, design: Preregistration, last_day: dt.date
+) -> int:
+    """Create weekly(owner_group, market, week, requests) for whole weeks up to the last day."""
+    start, end = design.long_history_train_start, last_day + DAY
     _rows(
         con,
         f"""
@@ -138,15 +141,15 @@ def from_start(
     raise SeriesError(f"{name}: no week of the training period meets the start rule")
 
 
-def build(design: Preregistration, table: Path, out: Path) -> dict[str, list[tuple[dt.date, int]]]:
-    """Write the series file, print a summary and return the series."""
+def make_series(
+    con: duckdb.DuckDBPyConnection, design: Preregistration, table: Path, until: Weeks
+) -> tuple[dict[str, list[tuple[dt.date, int]]], list[RankedGroup], int]:
+    """Count the series up to the end of a period; nothing is written or printed."""
     if not table.is_file():
         raise SeriesError(f"input not found: {table}")
-    t0 = time.perf_counter()
-    con = duckdb.connect()
-    total = load_weeks(con, table, design)
+    total = load_weeks(con, table, design, until.end)
     ranked = rank_groups(con, design)
-    last_week = design.validation.mondays()[-1]
+    last_week = until.mondays()[-1]
 
     series = {n: weekly_counts(con, TOTAL_FILTERS[n], [], last_week) for n in design.totals}
     for group in ranked:
@@ -157,6 +160,14 @@ def build(design: Preregistration, table: Path, out: Path) -> dict[str, list[tup
     if sum(n for _, n in series["all"]) != total:
         raise SeriesError("the weekly total differs from the number of requests read")
     series = {name: from_start(weeks, design, name) for name, weeks in series.items()}
+    return series, ranked, total
+
+
+def build(design: Preregistration, table: Path, out: Path) -> dict[str, list[tuple[dt.date, int]]]:
+    """Write the series file, print a summary and return the series."""
+    t0 = time.perf_counter()
+    con = duckdb.connect()
+    series, ranked, total = make_series(con, design, table, design.validation)
 
     rows = [
         (name, "total" if name in design.totals else "group", week, n)
