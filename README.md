@@ -281,6 +281,15 @@ python -m piracylens.cluster.baseline
 
 Writes the baseline a clustering method has to beat: sites whose names are equal once digits and the ending are gone form a family. Only the number and the sizes of the families are printed.
 
+### 23. Cluster the sites and choose a setting
+
+```bash
+python -m piracylens.cluster.fit --dry-run
+python -m piracylens.cluster.fit
+```
+
+Runs KMeans with 1,000, 10,000 and 50,000 clusters and DBSCAN with four distances, as fixed in the design file. Each result is scored over all sites: how much closer is a site to the centre of its own cluster than to the nearest other centre? Sites alone count as zero. The best score picks the setting of each method and the method that is later compared with the name baseline; the page addresses used as truth are not read. KMeans with 50,000 clusters takes by far the longest, possibly more than an hour. Every finished setting is saved, so the command can be stopped and run again.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -427,7 +436,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design, site tables, inputs and name baseline
+  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans and DBSCAN
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
