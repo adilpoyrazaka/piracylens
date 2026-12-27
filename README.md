@@ -313,6 +313,14 @@ python -m piracylens.cluster.lifetimes
 
 Measures how long each site keeps being reported by any rights holder, which is not the same as how long it is online. A site counts as gone at its first 364 days without a report; a shorter silence of 182 days is computed as a check. Silences too close to the end of the data to be seen in full do not count, so sites still active at the cutoff are censored there. The command also counts the reports of each site's first 28 days, the only facts a later model may use. It prints counts only.
 
+### 26. Lifetime curves and Cox model
+
+```bash
+python -m piracylens.cluster.survival
+```
+
+Draws how long sites keep being reported (Kaplan-Meier), for all sites and by the year of the first report, and fits a Cox model on facts from a site's first 28 days. The model is fitted on sites that arrived from 2021 to 2023 and tested on later arrivals with the concordance index, where 0.5 is chance. A hazard ratio above 1 means that a site stops being reported sooner; it describes a pattern, not a cause. Writes `survival.json` and `survival.png` to `data/interim/cluster/`.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -459,7 +467,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN, the truth reading and the lifetime table
+  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN, the truth reading and the lifetimes
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
