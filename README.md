@@ -305,6 +305,14 @@ python -m piracylens.cluster.reading
 
 Compares the chosen method with the name baseline. The truth comes from page addresses in the published "no action" list, which no method has seen: two sites have the same origin if they share at least three distinctive addresses, and are different if they share none. This shows a shared origin or content source, not a shared operator. The command checks every earlier file before it opens the addresses, saves the truth and the counts per site before any score is computed, and refuses to run once `data/interim/cluster/reading.json` exists. The dry run only checks. The other method and the side checks are described, not claimed.
 
+### 25. Build the lifetime table
+
+```bash
+python -m piracylens.cluster.lifetimes
+```
+
+Measures how long each site keeps being reported by any rights holder, which is not the same as how long it is online. A site counts as gone at its first 364 days without a report; a shorter silence of 182 days is computed as a check. Silences too close to the end of the data to be seen in full do not count, so sites still active at the cutoff are censored there. The command also counts the reports of each site's first 28 days, the only facts a later model may use. It prints counts only.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -451,7 +459,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN and the truth reading
+  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN, the truth reading and the lifetime table
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests
