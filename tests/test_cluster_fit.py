@@ -180,10 +180,20 @@ def design():
 
 def _folder(tmp_path, x=None):
     x = _points(20, 6, 0.03) if x is None else x
-    np.save(tmp_path / "inputs_main.npy", x)
-    info = {"rows": len(x), "without_known_ngram": 3}
-    info["files"] = {"inputs_main.npy": sha256(tmp_path / "inputs_main.npy")}
-    record = {"design_sha256": sha256(DESIGN), "variants": {"main": info}}
+    variants = {}
+    for variant, rows in (
+        ("main", x),
+        ("names_only", x[:, ::-1]),
+        ("without_ru_only_sites", x[30:]),
+    ):
+        path = tmp_path / f"inputs_{variant}.npy"
+        np.save(path, rows)
+        variants[variant] = {
+            "rows": len(rows),
+            "without_known_ngram": 3,
+            "files": {path.name: sha256(path)},
+        }
+    record = {"design_sha256": sha256(DESIGN), "variants": variants}
     (tmp_path / "inputs.json").write_text(json.dumps(record), encoding="utf-8")
     return tmp_path
 
@@ -230,6 +240,28 @@ def test_old_or_damaged_results_are_not_reused(tmp_path, design, monkeypatch, da
     monkeypatch.setattr(fit, "kmeans", lambda *a: calls.append(a[1]) or real(*a))
     run(design, DESIGN, folder)
     assert calls == ([5] if damage == "labels" else [5, 20])
+
+
+def test_the_checks_run_the_claim_method_only(tmp_path, design, monkeypatch):
+    folder = _folder(tmp_path)
+    with pytest.raises(TablesError, match="finish the main run first"):
+        run(design, DESIGN, folder, variant="names_only")
+    main = run(design, DESIGN, folder)
+    method = main["claim"].split("_")[0]
+    for variant, sites in (("names_only", 123), ("without_ru_only_sites", 93)):
+        choice = run(design, DESIGN, folder, variant=variant)
+        assert choice["sites"] == sites
+        assert list(choice["scores"]) == [n for n in main["scores"] if n.startswith(method)]
+        assert choice["claim"] == choice[method]
+        assert len(np.load(folder / f"fit_{variant}" / f"{choice['claim']}.npy")) == sites - 3
+    path = folder / "fit_main" / "choice.json"
+    other = "kmeans_5" if method == "dbscan" else "dbscan_0.2"
+    path.write_text(json.dumps({**main, "claim": other}), encoding="utf-8")
+    again = run(design, DESIGN, folder, variant="names_only")
+    assert all(name.startswith(other.split("_")[0]) for name in again["scores"])
+    path.write_text(json.dumps({**main, "design_sha256": "x"}), encoding="utf-8")
+    with pytest.raises(TablesError, match="another design"):
+        run(design, DESIGN, folder, variant="names_only")
 
 
 def test_a_dry_run_clusters_nothing(tmp_path, design, monkeypatch, capsys):

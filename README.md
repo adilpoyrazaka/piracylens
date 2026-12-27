@@ -290,6 +290,21 @@ python -m piracylens.cluster.fit
 
 Runs KMeans with 1,000, 10,000 and 50,000 clusters and DBSCAN with four distances, as fixed in the design file. Each result is scored over all sites: how much closer is a site to the centre of its own cluster than to the nearest other centre? Sites alone count as zero. The best score picks the setting of each method and the method that is later compared with the name baseline; the page addresses used as truth are not read. KMeans with 50,000 clusters takes by far the longest, possibly more than an hour. Every finished setting is saved, so the command can be stopped and run again.
 
+```bash
+python -m piracylens.cluster.fit --checks
+```
+
+Clusters the two side checks of the design in the same way, with the chosen method only: on the names alone, and without the sites that only the Russian market reported.
+
+### 24. Read the truth once
+
+```bash
+python -m piracylens.cluster.reading --dry-run
+python -m piracylens.cluster.reading
+```
+
+Compares the chosen method with the name baseline. The truth comes from page addresses in the published "no action" list, which no method has seen: two sites have the same origin if they share at least three distinctive addresses, and are different if they share none. This shows a shared origin or content source, not a shared operator. The command checks every earlier file before it opens the addresses, saves the truth and the counts per site before any score is computed, and refuses to run once `data/interim/cluster/reading.json` exists. The dry run only checks. The other method and the side checks are described, not claimed.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -436,7 +451,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans and DBSCAN
+  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN and the truth reading
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests

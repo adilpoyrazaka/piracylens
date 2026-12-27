@@ -6,11 +6,16 @@ saved in data/interim/cluster/fit_<variant>/, so an interrupted run continues wh
 Once all settings are done, choice.json holds the scores, the best setting of each method and
 the method that carries the claim.
 
+With --checks the two side checks of the design are clustered the same way: the names alone, and
+without the sites that only the Russian market reported. Only the method that carries the claim
+runs, and its setting is chosen again.
+
 Only counts and scores are printed, no names.
 
 Usage (from the repo root; needs the inputs):
     python -m piracylens.cluster.fit --dry-run
     python -m piracylens.cluster.fit
+    python -m piracylens.cluster.fit --checks
 """
 
 from __future__ import annotations
@@ -27,7 +32,8 @@ from piracylens.cluster.preregistration import DEFAULT_PATH, Preregistration, lo
 from piracylens.cluster.tables import TablesError, sha256
 
 DEFAULT_FOLDER = Path("data/interim/cluster")
-VARIANT = "main"
+MAIN = "main"
+CHECKS = ("names_only", "without_ru_only_sites")
 
 
 def settings(design: Preregistration) -> list[tuple[str, float]]:
@@ -63,7 +69,9 @@ def describe(labels: np.ndarray, sites: int) -> dict[str, int]:
     }
 
 
-def load_inputs(design_path: Path, folder: Path) -> tuple[np.ndarray, int, str]:
+def load_inputs(
+    design_path: Path, folder: Path, variant: str = MAIN
+) -> tuple[np.ndarray, int, str]:
     """The input rows, the number of all sites and the hash of the rows, after checks."""
     path = folder / "inputs.json"
     if not path.is_file():
@@ -71,8 +79,8 @@ def load_inputs(design_path: Path, folder: Path) -> tuple[np.ndarray, int, str]:
     record = json.loads(path.read_text(encoding="utf-8"))
     if record["design_sha256"] != sha256(design_path):
         raise TablesError("the inputs were built under another design file")
-    info = record["variants"][VARIANT]
-    matrix_path = folder / f"inputs_{VARIANT}.npy"
+    info = record["variants"][variant]
+    matrix_path = folder / f"inputs_{variant}.npy"
     digest = sha256(matrix_path)
     if digest != info["files"][matrix_path.name]:
         raise TablesError(f"{matrix_path} differs from its record")
@@ -80,6 +88,17 @@ def load_inputs(design_path: Path, folder: Path) -> tuple[np.ndarray, int, str]:
     if np.abs((matrix**2).sum(axis=1) - 1).max() > 1e-4:
         raise TablesError("a row of the inputs does not have length one")
     return matrix, info["rows"] + info["without_known_ngram"], digest
+
+
+def claim_method(design_path: Path, folder: Path) -> str:
+    """The method that carries the claim, once the main run has chosen it."""
+    path = folder / f"fit_{MAIN}" / "choice.json"
+    if not path.is_file():
+        raise TablesError(f"{path} not found: finish the main run first")
+    choice = json.loads(path.read_text(encoding="utf-8"))
+    if choice["design_sha256"] != sha256(design_path):
+        raise TablesError("the main run was made under another design file")
+    return choice["claim"].split("_")[0]
 
 
 def _finished(out: Path, name: str, stamp: dict[str, str]) -> dict | None:
@@ -97,18 +116,22 @@ def run(
     design_path: Path = DEFAULT_PATH,
     folder: Path = DEFAULT_FOLDER,
     dry_run: bool = False,
+    variant: str = MAIN,
 ) -> dict | None:
     """Run what is missing, then choose. A dry run only lists what is missing."""
-    matrix, sites, digest = load_inputs(design_path, folder)
-    stamp = {"design_sha256": sha256(design_path), "inputs_sha256": digest}
-    out = folder / f"fit_{VARIANT}"
     order = settings(design)
+    if variant != MAIN:
+        method = claim_method(design_path, folder)
+        order = [(m, v) for m, v in order if m == method]
+    matrix, sites, digest = load_inputs(design_path, folder, variant)
+    stamp = {"design_sha256": sha256(design_path), "inputs_sha256": digest}
+    out = folder / f"fit_{variant}"
     done = {}
     for method, value in order:
         record = _finished(out, f"{method}_{value}", stamp)
         if record:
             done[f"{method}_{value}"] = record
-    print(f"{sites:,} sites, {len(matrix):,} rows x {matrix.shape[1]} columns")
+    print(f"{variant}: {sites:,} sites, {len(matrix):,} rows x {matrix.shape[1]} columns")
     print(f"settings done: {', '.join(done) or 'none'}")
     if dry_run:
         print("dry run: nothing was clustered")
@@ -135,7 +158,7 @@ def run(
 
     for name, record in done.copy().items():
         _print_row(name, record)
-    missing = [d for d in design.dbscan.distances if f"dbscan_{d}" not in done]
+    missing = [d for m, d in order if m == "dbscan" and f"dbscan_{d}" not in done]
     if missing:
         print(f"... DBSCAN, {len(missing)} distances in one pass", flush=True)
         t0 = time.perf_counter()
@@ -143,8 +166,8 @@ def run(
         each = (time.perf_counter() - t0) / len(missing)
         for d in missing:
             finish(f"dbscan_{d}", found[d], each)
-    for k in design.kmeans.clusters:
-        if f"kmeans_{k}" not in done:
+    for m, k in order:
+        if m == "kmeans" and f"kmeans_{k}" not in done:
             print(f"... KMeans with {k:,} clusters", flush=True)
             t0 = time.perf_counter()
             labels = kmeans(matrix, k, design.kmeans)
@@ -153,8 +176,11 @@ def run(
     scores = {f"{m}_{v}": done[f"{m}_{v}"]["score"] for m, v in order}
     choice = {**stamp, "sites": sites, "scores": scores, **choose(scores, order)}
     (out / "choice.json").write_text(json.dumps(choice, indent=2) + "\n", encoding="utf-8")
-    print(f"best KMeans {choice['kmeans']}, best DBSCAN {choice['dbscan']}")
-    print(f"carries the claim: {choice['claim']}")
+    for method in ("kmeans", "dbscan"):
+        if method in choice:
+            print(f"best {method}: {choice[method]}")
+    if variant == MAIN:
+        print(f"carries the claim: {choice['claim']}")
     return choice
 
 
@@ -170,10 +196,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Cluster the sites and choose a setting.")
     parser.add_argument("--design", type=Path, default=DEFAULT_PATH)
     parser.add_argument("--folder", type=Path, default=DEFAULT_FOLDER)
+    parser.add_argument("--checks", action="store_true", help="cluster the side checks")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
-        run(load_preregistration(args.design), args.design, args.folder, args.dry_run)
+        for variant in CHECKS if args.checks else (MAIN,):
+            run(load_preregistration(args.design), args.design, args.folder, args.dry_run, variant)
     except TablesError as exc:
         raise SystemExit(f"STOP: {exc}") from exc
 
