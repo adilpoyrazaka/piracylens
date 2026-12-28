@@ -1,0 +1,60 @@
+# Rules of the hand check of the truth, fixed before any pair was drawn. They make the
+# hand_check section of configs/cluster_preregistration.yaml exact where it left room and change
+# nothing in it: the number of pairs, the labels and the seed stand there. They have a file of
+# their own because every saved result is tied to the design file it was made with. All values
+# are judgment.
+fixed_on: "2026-12-28"
+
+# The design file these rules belong to; the commands refuse any other.
+design_sha256: fceb54cbe1a4d0d77e549d84911a09933b18a84a859dba61a1b7e3100cab36ad
+
+draw:
+  # A random site first, then a random partner, because the score also averages over sites.
+  order: "random_site_then_random_partner"
+  # Any two judged sites that the rule gives the same origin.
+  same_pairs_from: "all_same_origin_pairs"
+  # Judged sites that share no usable address, although the claim method or the name baseline
+  # had put them together: the hardest cases.
+  different_pairs_from: "pairs_joined_by_the_claim_method_or_the_baseline"
+  # The pairs of the same origin are drawn first. A family is used by one pair of the whole
+  # check only; a pair of two families uses up both.
+  drawn_first: "same"
+  families: "used_once_over_all_pairs"
+
+shown:
+  # All usable addresses stand in one random order that is the same for every site, and the
+  # first ones of each site are shown. Addresses that two sites share therefore tend to appear
+  # together, although the choice knows nothing of the other site or of the rule's answer.
+  choice: "first_in_one_random_order_for_all_sites"
+  listed: "alphabetically"
+  # The names of both sites are hidden in both lists, also without their digits. A name shorter
+  # than this is hidden only together with its ending, because it would occur in many words.
+  site_names: "hidden"
+  min_name_length: 4
+  text: "escaped_without_links"
+
+labels:
+  labellers: ["person", "ai_model"]
+  same: "the lists look like one site or one content database"
+  different: "the lists do not look like one site or one content database"
+  cannot_tell: "too little evidence"
+  method: "by_reading"
+
+# The answers stay in a file that nobody opens; only its hash is printed when it is made. Both
+# labellers save all labels and exchange the hashes of their files before either sees the
+# labels of the other or the answers.
+blindness:
+  answers: "hash_printed_only"
+  before_comparison: "hashes_of_both_label_files_exchanged"
+
+report:
+  # The even mix of the two halves is artificial, so they are never joined into one accuracy.
+  halves: "separately"
+  # Share of the decided labels that agree with the rule; "cannot tell" is counted beside it.
+  agreement: "share_of_decided_labels"
+  interval: "wilson"
+  confidence: 0.95
+  between_labellers: true
+  pass_mark: "none"
+
+change_log: []
