@@ -321,6 +321,20 @@ python -m piracylens.cluster.survival
 
 Draws how long sites keep being reported (Kaplan-Meier), for all sites and by the year of the first report, and fits a Cox model on facts from a site's first 28 days. The model is fitted on sites that arrived from 2021 to 2023 and tested on later arrivals with the concordance index, where 0.5 is chance. A hazard ratio above 1 means that a site stops being reported sooner; it describes a pattern, not a cause. Writes `survival.json` and `survival.png` to `data/interim/cluster/`.
 
+### 27. Check the truth by hand
+
+```bash
+python -m piracylens.cluster.hand_check draw
+```
+
+Tests the address rule of step 24, not the clustering, by the rules in `configs/cluster_hand_check.yaml`. Draws 50 pairs of sites that the rule gives the same origin and 50 it calls different although KMeans or the name rule had joined them, shuffles them and writes `pairs.html`, a page for labelling, and `pairs.json`, the same pairs as data, to `data/interim/cluster/hand_check/`. Both show up to 20 page addresses per site with the site names hidden. The answers of the rule go to `answers.json`, which stays closed until both labellers, a person and an AI model, have finished; only its hash is printed. The command opens the page addresses again, stops unless they give the same truth as step 24, and scores no method.
+
+```bash
+python -m piracylens.cluster.hand_check compare --person person.json --ai-model ai_model.json
+```
+
+Reports for each half of the pairs how often the rule agrees with each labeller and the labellers with each other, with 95% intervals and the number of undecided pairs. It runs once and changes neither the rule nor the result of step 24.
+
 ## Copy detection films
 
 Copy detection is trained on distorted copies of twelve open films by Blender. The selection rule, the films and the candidates it left out are in `configs/detection_films.yaml`, committed before any film was downloaded. The films are not part of this repository.
@@ -467,7 +481,7 @@ docs/               data card and public summary of the scope review
 src/piracylens/     package source
   data/             conversion, owner normalization, alias loading
   audit/            audit feature table, baselines, models and pre-registered design loader
-  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN, the truth reading and the lifetimes
+  cluster/          site families: pre-registered design, site tables, inputs, name baseline, KMeans, DBSCAN, the truth reading, its hand check and the lifetimes
   detect/           copy detection: source films, design, frame extraction, distortions and evaluation
   forecast/         weekly request forecast: pre-registered design, series, baselines, scoring, Prophet, LSTM, test reading and change points
 tests/              unit tests

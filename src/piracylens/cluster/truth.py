@@ -54,6 +54,26 @@ class Truth:
         return np.bincount(self.first, minlength=n) + np.bincount(self.second, minlength=n)
 
 
+def usable_addresses(addresses: Path, folder: Path, rule: preregistration.Truth) -> str:
+    """Query for the site_id and the text of every usable address, repeats included."""
+    digits = f"'[0-9]{{{rule.min_digits}}}'"
+    return f"""
+        SELECT site_id, path
+        FROM (
+            SELECT s.site_id, {_PATH} AS path
+            FROM read_parquet('{addresses}') AS u
+            JOIN read_parquet('{folder / "site_domains.parquet"}') AS d
+              ON d.domain = lower(trim(u.domain))
+            JOIN read_parquet('{folder / "sites.parquet"}') AS s ON s.site = d.site
+            WHERE u.url IS NOT NULL
+        )
+        WHERE regexp_matches(path, {digits})
+          AND regexp_matches(
+              regexp_replace(regexp_replace(path, {_YEAR}), {_YEAR}), {digits})
+          AND regexp_matches(path, '(\\pL[^\\pL]*){{{rule.min_letters}}}')
+        """
+
+
 def read_addresses(
     addresses: Path,
     folder: Path,
@@ -75,24 +95,9 @@ def read_addresses(
         "SET preserve_insertion_order = false",
     ):
         con.execute(setting).fetchall()
-    digits = f"'[0-9]{{{rule.min_digits}}}'"
     con.execute(
-        f"""
-        CREATE TABLE listed AS
-        SELECT site_id, hash(path) AS address
-        FROM (
-            SELECT s.site_id, {_PATH} AS path
-            FROM read_parquet('{addresses}') AS u
-            JOIN read_parquet('{folder / "site_domains.parquet"}') AS d
-              ON d.domain = lower(trim(u.domain))
-            JOIN read_parquet('{folder / "sites.parquet"}') AS s ON s.site = d.site
-            WHERE u.url IS NOT NULL
-        )
-        WHERE regexp_matches(path, {digits})
-          AND regexp_matches(
-              regexp_replace(regexp_replace(path, {_YEAR}), {_YEAR}), {digits})
-          AND regexp_matches(path, '(\\pL[^\\pL]*){{{rule.min_letters}}}')
-        """
+        "CREATE TABLE listed AS SELECT site_id, hash(path) AS address "
+        f"FROM ({usable_addresses(addresses, folder, rule)})"
     ).fetchall()
     con.execute("CREATE TABLE once (site_id BIGINT, address UBIGINT, sites BIGINT)").fetchall()
     # In parts to limit memory; all copies of an address fall in the same part.
